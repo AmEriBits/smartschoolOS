@@ -157,9 +157,11 @@ export default function Home() {
             <a href="#how-it-works">How it works</a>
             <a href="#for-schools">For schools</a>
             <Link href="/pricing">Pricing</Link>
+            <Link href="/yith">YITH</Link>
             <Link href="/schools">Find your school</Link>
           </nav>
           <div className="header-actions">
+            <Link className="yith-mobile-nav" href="/yith">YITH</Link>
             <ThemeToggle />
             <Link className="button button-dark header-cta" href="/schools">
               Find your school <ArrowIcon diagonal />

@@ -1,0 +1,33 @@
+export const programmes = [
+  { title: "Scratch", category: "Creative coding", copy: "Create stories, games and animations while learning the basics of programming." },
+  { title: "Alice 3", category: "Creative coding", copy: "Build animated stories in a 3D world and bring characters to life with code." },
+  { title: "Unity 3D", category: "Game development", copy: "Explore interactive worlds, game design and 3D development." },
+  { title: "PictoBlox", category: "Creative coding", copy: "Use visual, drag-and-drop coding to make games, animations and interactive projects." },
+  { title: "Blockly", category: "Creative coding", copy: "Learn programming logic by connecting visual code blocks to make a program." },
+  { title: "Blockchain", category: "Emerging technology", copy: "Discover decentralised applications, digital ownership and smart contract concepts." },
+  { title: "Bitsbox App", category: "App development", copy: "Practise text-based coding while designing and building simple apps." },
+  { title: "Robotics", category: "Engineering", copy: "Combine coding, electronics and mechanisms to design and test working robots." },
+  { title: "Graphics Design", category: "Digital design", copy: "Communicate ideas visually through composition, colour and digital graphics." },
+  { title: "Gamefroot", category: "Game development", copy: "Design games while learning how events, logic and interaction work." },
+  { title: "MIT App Inventor", category: "App development", copy: "Plan and build mobile apps with visual programming blocks." },
+  { title: "Thunkable", category: "App development", copy: "Prototype mobile and web apps with a visual, project-based workflow." },
+  { title: "Python", category: "Programming", copy: "Learn a versatile text-based language by making small, practical programs." },
+  { title: "3D Blender", category: "Digital design", copy: "Explore 3D modelling, animation and visual storytelling with Blender." },
+  { title: "WordPress", category: "Web publishing", copy: "Plan and publish websites while learning how content management works." },
+  { title: "Lightbot", category: "Computational thinking", copy: "Solve step-by-step puzzles that introduce sequencing and programming logic." },
+  { title: "mBlock", category: "Robotics & coding", copy: "Connect visual programming with robotics, devices and creative projects." },
+  { title: "Product Design UI/UX", category: "Digital design", copy: "Understand users, sketch interfaces and prototype clearer digital experiences." },
+  { title: "Web Development", category: "Programming", copy: "Build websites and learn how HTML, CSS and JavaScript work together." },
+  { title: "Computer Appreciation", category: "Digital foundations", copy: "Get comfortable with computer essentials, everyday tools and safe digital habits." },
+];
+
+export const yithOfferings = [
+  { title: "STEM Educators Empowerment Program", copy: "Professional development for teachers to integrate hands-on STEM curriculum, assessment and pedagogy across subjects." },
+  { title: "STEM Online Masterclass", copy: "Online masterclasses covering coding, robotics and digital design for teachers and students." },
+  { title: "Hackathon for Schools", copy: "Mentorship-led, school-wide hackathons that encourage creative problem solving and teamwork." },
+  { title: "Young Innovators Competition", copy: "A platform for young innovators to prototype, present and develop STEM projects into real solutions." },
+  { title: "School Stem Club", copy: "A hands-on, project-based club building STEM skills through practical learning, teamwork and innovation." },
+  { title: "Holiday Tech Bootcamps", copy: "Intensive holiday programmes with practical, project-based learning in coding, robotics and digital skills." },
+  { title: "STEM Clubs Activation & Mentorship Program", copy: "Partnerships with schools to launch and mentor STEM clubs that sustain engagement and project development." },
+  { title: "Technovation for Girls", copy: "Technology skills, mentorship and pathways that encourage girls to explore STEM careers." },
+];
