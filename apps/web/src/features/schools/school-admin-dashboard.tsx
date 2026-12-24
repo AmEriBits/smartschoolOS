@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
@@ -9,7 +10,13 @@ import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type DashboardData = {
-  school: { id: string; name: string; slug: string; status: "ONBOARDING" | "ACTIVE" };
+  school: {
+    id: string;
+    name: string;
+    slug: string;
+    status: "ONBOARDING" | "ACTIVE";
+    organisation: { name: string; slug: string };
+  };
   campuses: { id: string; name: string; isMainSite: boolean }[];
   academicYears: {
     id: string;
@@ -163,6 +170,10 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
             <span className="admin-nav-icon" aria-hidden="true">▦</span>School setup
             {completedSteps < steps.length ? <span className="admin-nav-dot" /> : null}
           </Link>
+          <Link className="admin-nav-item admin-organisation-link" href={`/organisations/${encodeURIComponent(dashboard.school.organisation.slug)}`} title={dashboard.school.organisation.name}>
+            <span className="admin-nav-icon" aria-hidden="true">⌂</span>
+            <span>{dashboard.school.organisation.name}</span>
+          </Link>
 
           <p className="admin-nav-label">ACADEMICS</p>
           <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/setup#class-arms`}>
@@ -237,11 +248,17 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
           </section>
 
           <div className="admin-dashboard-grid">
-            <section className="admin-panel admin-setup-panel">
-              <div className="admin-panel-heading">
-                <div><span className="admin-eyebrow">GETTING STARTED</span><h2>School foundation</h2></div>
-                <Link href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/setup`}>Manage setup <span aria-hidden="true">→</span></Link>
-              </div>
+            <CollapsibleSection
+              className="admin-panel admin-setup-panel"
+              heading={
+                <div className="admin-panel-heading">
+                  <div><span className="admin-eyebrow">GETTING STARTED</span><h2>School foundation</h2></div>
+                  <Link href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/setup`}>Manage setup <span aria-hidden="true">→</span></Link>
+                </div>
+              }
+              label="school foundation"
+              mobileCollapsed={false}
+            >
               <div className="admin-progress-summary">
                 <div className="admin-progress-ring" style={{ "--progress": `${completion}%` } as CSSProperties}>
                   <span>{completion}<small>%</small></span>
@@ -257,15 +274,20 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
                   </div>
                 ))}
               </div>
-            </section>
+            </CollapsibleSection>
 
-            <section className="admin-panel admin-year-panel">
-              <div className="admin-panel-heading">
-                <div><span className="admin-eyebrow">ACADEMIC CALENDAR</span><h2>{currentYear ? currentYear.name : "Your school year"}</h2></div>
-                <span className={`admin-year-badge${currentYear?.status === "ACTIVE" ? " is-active" : ""}`}>
-                  {currentYear?.status === "ACTIVE" ? "Current" : currentYear?.status === "COMPLETED" ? "Completed" : currentYear ? "Planned" : "Not set"}
-                </span>
-              </div>
+            <CollapsibleSection
+              className="admin-panel admin-year-panel"
+              heading={
+                <div className="admin-panel-heading">
+                  <div><span className="admin-eyebrow">ACADEMIC CALENDAR</span><h2>{currentYear ? currentYear.name : "Your school year"}</h2></div>
+                  <span className={`admin-year-badge${currentYear?.status === "ACTIVE" ? " is-active" : ""}`}>
+                    {currentYear?.status === "ACTIVE" ? "Current" : currentYear?.status === "COMPLETED" ? "Completed" : currentYear ? "Planned" : "Not set"}
+                  </span>
+                </div>
+              }
+              label="academic calendar"
+            >
               {currentYear ? (
                 <>
                   <p className="admin-year-dates">{formatDate(currentYear.startsOn)} <span>→</span> {formatDate(currentYear.endsOn)}</p>
@@ -289,13 +311,18 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
               <Link className="admin-panel-link" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/setup`}>
                 Manage academic years <span aria-hidden="true">→</span>
               </Link>
-            </section>
+            </CollapsibleSection>
 
-            <section className="admin-panel admin-classes-panel" id="class-arms">
-              <div className="admin-panel-heading">
-                <div><span className="admin-eyebrow">SCHOOL STRUCTURE</span><h2>Class groups</h2></div>
-                <span className="admin-count-badge">{dashboard.classArms.length}</span>
-              </div>
+            <CollapsibleSection
+              className="admin-panel admin-classes-panel"
+              heading={
+                <div className="admin-panel-heading">
+                  <div><span className="admin-eyebrow">SCHOOL STRUCTURE</span><h2>Class groups</h2></div>
+                  <span className="admin-count-badge">{dashboard.classArms.length}</span>
+                </div>
+              }
+              label="class groups"
+            >
               {dashboard.classArms.length ? (
                 <div className="admin-class-list">
                   {dashboard.classArms.slice(0, 5).map((classArm) => (
@@ -312,13 +339,18 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
               <Link className="admin-panel-link" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/setup`}>
                 Manage classes <span aria-hidden="true">→</span>
               </Link>
-            </section>
+            </CollapsibleSection>
 
-            <section className="admin-panel admin-coming-panel">
-              <div className="admin-panel-heading">
-                <div><span className="admin-eyebrow">NEXT IN SMARTSCHOOLS</span><h2>Connected school life</h2></div>
-                <span className="admin-sparkle" aria-hidden="true">✳</span>
-              </div>
+            <CollapsibleSection
+              className="admin-panel admin-coming-panel"
+              heading={
+                <div className="admin-panel-heading">
+                  <div><span className="admin-eyebrow">NEXT IN SMARTSCHOOLS</span><h2>Connected school life</h2></div>
+                  <span className="admin-sparkle" aria-hidden="true">✳</span>
+                </div>
+              }
+              label="connected school life"
+            >
               <p className="admin-coming-intro">The same school foundation will power these connected experiences as they become available.</p>
               <div className="admin-coming-list">
                 <ComingSoonItem icon="♙" title="Students & families" description="Enrolments, verified family links and learning progress" />
@@ -326,7 +358,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
                 <ComingSoonItem icon="¤" title="Fees & receipts" description="Parent payments, statements and receipts" />
                 <ComingSoonItem icon="✳" title="Curriculum intelligence" description="Approved curriculum, teaching resources and AI support" />
               </div>
-            </section>
+            </CollapsibleSection>
           </div>
 
           <footer className="admin-dashboard-footer">

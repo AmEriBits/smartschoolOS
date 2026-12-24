@@ -6,8 +6,10 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
+  EnrollmentStatus,
   SchoolMembershipStatus,
   SchoolStatus,
+  TeacherAssignmentStatus,
   TeacherClassworkStatus,
 } from "@prisma/client";
 import type { AuthenticatedUser } from "../../auth/authenticated-user";
@@ -19,11 +21,55 @@ export class TeacherWorkspaceService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getWorkspace(schoolSlug: string, user: AuthenticatedUser) {
-    const { school, membership } = await this.authorizeTeacher(schoolSlug, user);
+    const access = await this.authorizeTeacher(schoolSlug, user, true);
+    const { school, membership } = access;
+    if (access.accessMode === "READ_ONLY") {
+      const classes = access.grant.classArms.map(({ classArm }) => classArm);
+      const rosters = access.grant.includeClassRosters && classes.length
+        ? await this.prisma.studentEnrollment.findMany({
+            where: {
+              schoolId: school.id,
+              status: EnrollmentStatus.ACTIVE,
+              classArmId: { in: classes.map((classArm) => classArm.id) },
+              student: { schoolId: school.id },
+            },
+            orderBy: [{ student: { lastName: "asc" } }, { student: { firstName: "asc" } }],
+            select: {
+              classArmId: true,
+              student: { select: { id: true, firstName: true, lastName: true, studentNumber: true } },
+            },
+          })
+        : [];
+      const rosterByClassArm = new Map<string, typeof rosters>();
+      for (const enrollment of rosters) {
+        const classRoster = rosterByClassArm.get(enrollment.classArmId) ?? [];
+        classRoster.push(enrollment);
+        rosterByClassArm.set(enrollment.classArmId, classRoster);
+      }
+      return {
+        school: { id: school.id, name: school.name, slug: school.slug },
+        teacher: { id: membership.id, email: membership.email },
+        accessMode: access.accessMode,
+        assignments: [],
+        readOnlyAccess: {
+          expiresAt: access.grant.expiresAt,
+          campuses: access.grant.campuses.map(({ campus }) => campus),
+          classes: classes.map((classArm) => ({
+            ...classArm,
+            ...(access.grant.includeClassRosters
+              ? { students: (rosterByClassArm.get(classArm.id) ?? []).map(({ student }) => student) }
+              : {}),
+          })),
+          includeClassRosters: access.grant.includeClassRosters,
+        },
+      };
+    }
+
     const assignments = await this.prisma.teacherAssignment.findMany({
       where: {
         schoolId: school.id,
         teacherMembershipId: membership.id,
+        status: TeacherAssignmentStatus.ACTIVE,
         subjectOffering: { schoolId: school.id },
       },
       orderBy: [
@@ -52,20 +98,59 @@ export class TeacherWorkspaceService {
                 grade: { select: { name: true } },
                 campus: { select: { name: true } },
                 academicYear: { select: { id: true, name: true } },
-                _count: { select: { studentEnrollments: true } },
+                _count: {
+                  select: {
+                    studentEnrollments: { where: { status: EnrollmentStatus.ACTIVE } },
+                  },
+                },
               },
             },
-            _count: { select: { teacherAssignments: true } },
+            _count: {
+              select: {
+                teacherAssignments: { where: { status: TeacherAssignmentStatus.ACTIVE } },
+              },
+            },
           },
         },
         _count: { select: { classwork: true } },
+      },
+    });
+    const schoolAccessGrants = await this.prisma.teacherSchoolAccessGrant.findMany({
+      where: {
+        teacherMembershipId: membership.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        targetSchool: { status: SchoolStatus.ACTIVE },
+      },
+      orderBy: { expiresAt: "asc" },
+      select: {
+        id: true,
+        expiresAt: true,
+        targetSchool: { select: { name: true, slug: true } },
+        campuses: { select: { campus: { select: { id: true, name: true } } } },
+        classArms: {
+          select: {
+            classArm: {
+              select: {
+                id: true,
+                name: true,
+                grade: { select: { name: true } },
+                campus: { select: { name: true } },
+                academicYear: { select: { name: true } },
+              },
+            },
+          },
+        },
+        includeClassRosters: true,
       },
     });
 
     return {
       school: { id: school.id, name: school.name, slug: school.slug },
       teacher: { id: membership.id, email: membership.email },
+      accessMode: access.accessMode,
       assignments,
+      schoolAccessGrants,
     };
   }
 
@@ -86,6 +171,7 @@ export class TeacherWorkspaceService {
         where: {
           schoolId: school.id,
           student: { schoolId: school.id },
+          status: EnrollmentStatus.ACTIVE,
           classArmId: assignment.subjectOffering.classArm.id,
           academicYearId: assignment.subjectOffering.classArm.academicYear.id,
         },
@@ -230,7 +316,11 @@ export class TeacherWorkspaceService {
     });
   }
 
-  private async authorizeTeacher(schoolSlug: string, user: AuthenticatedUser) {
+  private async authorizeTeacher(
+    schoolSlug: string,
+    user: AuthenticatedUser,
+    allowReadOnlyGrant = false,
+  ) {
     if (!user.emailConfirmedAt) {
       throw new ForbiddenException(
         "Verify your email address before opening a teacher workspace.",
@@ -239,7 +329,7 @@ export class TeacherWorkspaceService {
 
     const school = await this.prisma.school.findUnique({
       where: { slug: schoolSlug },
-      select: { id: true, name: true, slug: true, status: true },
+      select: { id: true, name: true, slug: true, status: true, organisationId: true },
     });
     if (!school || school.status === SchoolStatus.SUSPENDED) {
       throw new NotFoundException("School workspace not found.");
@@ -266,13 +356,78 @@ export class TeacherWorkspaceService {
       },
       select: { id: true, email: true },
     });
-    if (!membership) {
-      throw new ForbiddenException(
-        "An active teacher membership is required for this school.",
-      );
+    if (membership) {
+      return { school, membership, accessMode: "HOME" as const };
     }
 
-    return { school, membership };
+    if (allowReadOnlyGrant) {
+      const grant = await this.prisma.teacherSchoolAccessGrant.findFirst({
+        where: {
+          targetSchoolId: school.id,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          teacherMembership: {
+            authUserId: user.id,
+            status: SchoolMembershipStatus.ACTIVE,
+            role: "TEACHER",
+            school: {
+              organisationId: school.organisationId,
+              status: SchoolStatus.ACTIVE,
+              organisation: {
+                memberships: {
+                  none: {
+                    authUserId: user.id,
+                    status: "SUSPENDED",
+                  },
+                },
+              },
+            },
+            roleAssignments: {
+              some: {
+                role: {
+                  code: "TEACHER",
+                  permissions: {
+                    some: { permission: { code: "teaching.workspace.access" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        select: {
+          id: true,
+          expiresAt: true,
+          teacherMembership: { select: { id: true, email: true } },
+          campuses: { select: { campus: { select: { id: true, name: true } } } },
+          classArms: {
+            select: {
+              classArm: {
+                select: {
+                  id: true,
+                  name: true,
+                  grade: { select: { name: true } },
+                  campus: { select: { name: true } },
+                  academicYear: { select: { name: true } },
+                },
+              },
+            },
+          },
+          includeClassRosters: true,
+        },
+      });
+      if (grant) {
+        return {
+          school,
+          membership: grant.teacherMembership,
+          accessMode: "READ_ONLY" as const,
+          grant,
+        };
+      }
+    }
+
+    throw new ForbiddenException(
+      "An active teacher membership or approved read-only school access grant is required.",
+    );
   }
 
   private async findTeacherAssignment(
@@ -285,6 +440,7 @@ export class TeacherWorkspaceService {
         id: assignmentId,
         schoolId,
         teacherMembershipId,
+        status: TeacherAssignmentStatus.ACTIVE,
         subjectOffering: { schoolId },
       },
       select: {

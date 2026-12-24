@@ -38,6 +38,16 @@ export class CreateStudentDto {
   classArmId!: string;
 }
 
+export class TransferStudentDto {
+  @IsUUID()
+  classArmId!: string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
+}
+
 export class AssignTeacherDto {
   @IsUUID()
   teacherMembershipId!: string;
@@ -57,6 +67,14 @@ export class LinkGuardianDto {
 
   @IsObject()
   permissions!: Record<string, unknown>;
+}
+
+export class RevokeGuardianRelationshipDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason?: string;
 }
 
 export class InviteGuardianDto {

@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import {
+  EnrollmentStatus,
   SchoolMembershipRole,
   SchoolMembershipStatus,
   SchoolStatus,
@@ -40,6 +41,7 @@ export class StudentWorkspaceService {
       where: {
         schoolId: school.id,
         studentId: student.id,
+        status: EnrollmentStatus.ACTIVE,
         student: { schoolId: school.id },
         classArm: { schoolId: school.id },
         academicYear: { schoolId: school.id },

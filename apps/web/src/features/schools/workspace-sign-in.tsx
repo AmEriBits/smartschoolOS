@@ -16,9 +16,11 @@ type Workspace = {
 type MembershipAccess = {
   allowed: true;
   role: string;
+  accessMode?: "HOME" | "READ_ONLY";
   schoolStatus: "ONBOARDING" | "ACTIVE";
   activationRequired: boolean;
   newlyAccepted: boolean;
+  readOnlyAccess?: { expiresAt: string; campuses: { id: string; name: string }[] };
   school: Pick<School, "name" | "slug" | "location" | "schoolCode">;
 };
 
@@ -161,10 +163,12 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
       <div className="sign-in-access-card" role="status">
         <span className="sign-in-access-icon">✓</span>
         <div>
-          <strong>School membership verified.</strong>
+          <strong>{access.accessMode === "READ_ONLY" ? "Read-only school access verified." : "School membership verified."}</strong>
           <p>
             {access.school.name} · {access.school.location} · School code {access.school.schoolCode}.{" "}
-            {access.newlyAccepted && !passwordSet
+            {access.accessMode === "READ_ONLY"
+              ? `You can view school and campus summaries only (${access.readOnlyAccess?.campuses.map((campus) => campus.name).join(", ")}). This access expires ${access.readOnlyAccess ? new Date(access.readOnlyAccess.expiresAt).toLocaleDateString() : "automatically"}.`
+              : access.newlyAccepted && !passwordSet
               ? "Set a password to finish securing your school account."
               : access.activationRequired
                 ? "Your administrator invitation is accepted. The school is still in onboarding and is not publicly active yet."

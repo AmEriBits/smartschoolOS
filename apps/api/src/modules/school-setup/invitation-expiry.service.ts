@@ -1,15 +1,31 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
-import { InvitationStatus, SchoolApplicationStatus, SchoolMembershipStatus } from "@prisma/client";
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import {
+  InvitationStatus,
+  OrganisationMembershipStatus,
+  SchoolApplicationStatus,
+  SchoolMembershipStatus,
+} from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 
 @Injectable()
-export class InvitationExpiryService implements OnModuleInit {
+export class InvitationExpiryService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(InvitationExpiryService.name);
+  private expiryTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit() {
     void this.runNow().catch((error: unknown) => this.logger.error("Initial invitation expiry pass failed", error));
+    this.expiryTimer = setInterval(() => {
+      void this.runNow().catch((error: unknown) =>
+        this.logger.error("Recurring invitation and access-grant expiry pass failed", error),
+      );
+    }, 60_000);
+    this.expiryTimer.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.expiryTimer) clearInterval(this.expiryTimer);
   }
 
   async runNow() {
@@ -46,6 +62,90 @@ export class InvitationExpiryService implements OnModuleInit {
         data: { status: SchoolMembershipStatus.INVITE_FAILED },
       }),
     ]);
-    return { expiredAt: now.toISOString(), processed: true };
+    const expiredGrants = await this.prisma.teacherSchoolAccessGrant.findMany({
+      where: { revokedAt: null, expiresAt: { lte: now } },
+      select: { id: true, targetSchoolId: true, teacherMembershipId: true },
+    });
+    let revokedGrantCount = 0;
+    for (const grant of expiredGrants) {
+      const revoked = await this.prisma.$transaction(async (transaction) => {
+        const updated = await transaction.teacherSchoolAccessGrant.updateMany({
+          where: { id: grant.id, revokedAt: null, expiresAt: { lte: now } },
+          data: {
+            revokedAt: now,
+            revocationReason: "EXPIRED",
+          },
+        });
+        if (updated.count !== 1) return false;
+        await transaction.auditEvent.create({
+          data: {
+            action: "school.teacher.cross_school_access.expired",
+            entityType: "teacher_school_access_grant",
+            entityId: grant.id,
+            details: {
+              targetSchoolId: grant.targetSchoolId,
+              teacherMembershipId: grant.teacherMembershipId,
+              expiredAt: now.toISOString(),
+            },
+          },
+        });
+        return true;
+      });
+      if (revoked) revokedGrantCount += 1;
+    }
+    const suspendedOrganisationMemberships = await this.prisma.organisationMembership.findMany({
+      where: {
+        authUserId: { not: null },
+        status: OrganisationMembershipStatus.SUSPENDED,
+      },
+      select: { authUserId: true, organisationId: true },
+    });
+    let suspendedGrantCount = 0;
+    for (const membership of suspendedOrganisationMemberships) {
+      if (!membership.authUserId) continue;
+      const grants = await this.prisma.teacherSchoolAccessGrant.findMany({
+        where: {
+          revokedAt: null,
+          teacherMembership: {
+            authUserId: membership.authUserId,
+            school: { organisationId: membership.organisationId },
+          },
+        },
+        select: { id: true, targetSchoolId: true, teacherMembershipId: true },
+      });
+      for (const grant of grants) {
+        const revoked = await this.prisma.$transaction(async (transaction) => {
+          const updated = await transaction.teacherSchoolAccessGrant.updateMany({
+            where: { id: grant.id, revokedAt: null },
+            data: {
+              revokedAt: now,
+              revocationReason: "ORGANISATION_ACCESS_SUSPENDED",
+            },
+          });
+          if (updated.count !== 1) return false;
+          await transaction.auditEvent.create({
+            data: {
+              action: "school.teacher.cross_school_access.revoked",
+              entityType: "teacher_school_access_grant",
+              entityId: grant.id,
+              details: {
+                targetSchoolId: grant.targetSchoolId,
+                teacherMembershipId: grant.teacherMembershipId,
+                reason: "ORGANISATION_ACCESS_SUSPENDED",
+                revokedAt: now.toISOString(),
+              },
+            },
+          });
+          return true;
+        });
+        if (revoked) suspendedGrantCount += 1;
+      }
+    }
+    return {
+      expiredAt: now.toISOString(),
+      processed: true,
+      revokedGrantCount,
+      suspendedGrantCount,
+    };
   }
 }

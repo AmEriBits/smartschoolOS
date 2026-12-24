@@ -11,10 +11,12 @@ import { ConfigService } from "@nestjs/config";
 import { isEmail, isUUID } from "class-validator";
 import {
   InvitationStatus,
+  EnrollmentStatus,
   Prisma,
   SchoolMembershipRole,
   SchoolMembershipStatus,
   SchoolStatus,
+  TeacherAssignmentStatus,
 } from "@prisma/client";
 import type { AuthenticatedUser } from "../../auth/authenticated-user";
 import { SupabaseAuthService } from "../../auth/supabase-auth.service";
@@ -25,6 +27,8 @@ import type {
   CreateStudentDto,
   InviteTeacherDto,
   LinkGuardianDto,
+  RevokeGuardianRelationshipDto,
+  TransferStudentDto,
   InviteGuardianDto,
   ImportPeopleDto,
 } from "./school-people.dto";
@@ -78,7 +82,7 @@ export class SchoolPeopleService {
               select: { status: true, needsPasswordChange: true },
             },
             enrollments: {
-              orderBy: { academicYear: { startsOn: "desc" } },
+              orderBy: [{ academicYear: { startsOn: "desc" } }, { startsAt: "desc" }],
               include: {
                 academicYear: { select: { id: true, name: true } },
                 classArm: {
@@ -127,7 +131,7 @@ export class SchoolPeopleService {
           },
         }),
         this.prisma.teacherAssignment.findMany({
-          where: { schoolId: school.id },
+          where: { schoolId: school.id, status: TeacherAssignmentStatus.ACTIVE },
           orderBy: { createdAt: "desc" },
           include: {
             teacher: { select: { id: true, email: true, status: true } },
@@ -157,7 +161,13 @@ export class SchoolPeopleService {
             status: true,
             guardianRelationships: {
               where: { schoolId: school.id },
-              select: { id: true, status: true, relationship: true, student: { select: { firstName: true, lastName: true } } },
+              select: {
+                id: true,
+                status: true,
+                relationship: true,
+                revokedAt: true,
+                student: { select: { firstName: true, lastName: true } },
+              },
             },
             invitations: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, expiresAt: true } },
           },
@@ -182,6 +192,28 @@ export class SchoolPeopleService {
   ) {
     const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, actor);
     const email = input.email.trim().toLowerCase();
+    const profile = await this.prisma.profile.findUnique({
+      where: { email },
+      select: { id: true, authUserId: true },
+    });
+    const otherHomeMembership = await this.prisma.schoolMembership.findFirst({
+      where: {
+        schoolId: { not: school.id },
+        role: SchoolMembershipRole.TEACHER,
+        status: { not: SchoolMembershipStatus.SUSPENDED },
+        OR: [
+          { email: { equals: email, mode: "insensitive" } },
+          ...(profile ? [{ authUserId: profile.authUserId }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (otherHomeMembership) {
+      throw new ConflictException(
+        "This teacher already has an active home-school membership. End it before moving them.",
+      );
+    }
+
     const existing = await this.prisma.schoolMembership.findUnique({
       where: {
         schoolId_email_role: {
@@ -190,10 +222,37 @@ export class SchoolPeopleService {
           role: SchoolMembershipRole.TEACHER,
         },
       },
-      select: { id: true, status: true },
+      select: { id: true, status: true, authUserId: true },
     });
 
     if (existing) {
+      if (existing.status === SchoolMembershipStatus.SUSPENDED) {
+        await this.prisma.$transaction(async (transaction) => {
+          await transaction.schoolMembership.update({
+            where: { id: existing.id },
+            data: {
+              status: SchoolMembershipStatus.INVITE_PENDING,
+              ...(profile
+                ? { authUserId: profile.authUserId, profileId: profile.id }
+                : {}),
+            },
+          });
+          await this.audit(
+            transaction,
+            actor,
+            school.id,
+            "school.teacher.membership.reactivated",
+            "school_membership",
+            existing.id,
+            { email },
+          );
+        });
+        if (existing.authUserId || profile) {
+          return { email, status: SchoolMembershipStatus.INVITE_PENDING, requiresSignIn: true };
+        }
+        await this.sendTeacherInvite(school.id, school.slug, existing.id, actor);
+        return { email, status: SchoolMembershipStatus.INVITED };
+      }
       if (
         existing.status !== SchoolMembershipStatus.INVITE_PENDING &&
         existing.status !== SchoolMembershipStatus.INVITE_FAILED
@@ -201,6 +260,9 @@ export class SchoolPeopleService {
         throw new ConflictException(
           "A teacher membership or invitation already exists for this email.",
         );
+      }
+      if (existing.authUserId) {
+        return { email, status: existing.status, requiresSignIn: true };
       }
       await this.sendTeacherInvite(school.id, school.slug, existing.id, actor);
       return { email, status: SchoolMembershipStatus.INVITED };
@@ -212,6 +274,9 @@ export class SchoolPeopleService {
         const created = await transaction.schoolMembership.create({
           data: {
             schoolId: school.id,
+            ...(profile
+              ? { authUserId: profile.authUserId, profileId: profile.id }
+              : {}),
             email,
             role: SchoolMembershipRole.TEACHER,
             status: SchoolMembershipStatus.INVITE_PENDING,
@@ -244,8 +309,67 @@ export class SchoolPeopleService {
       throw error;
     }
 
+    if (profile) {
+      return { email, status: SchoolMembershipStatus.INVITE_PENDING, requiresSignIn: true };
+    }
     await this.sendTeacherInvite(school.id, school.slug, membershipId, actor);
     return { email, status: SchoolMembershipStatus.INVITED };
+  }
+
+  async endTeacherAccess(
+    schoolSlug: string,
+    actor: AuthenticatedUser,
+    membershipId: string,
+  ) {
+    const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, actor);
+    const membership = await this.prisma.schoolMembership.findFirst({
+      where: { id: membershipId, schoolId: school.id, role: SchoolMembershipRole.TEACHER },
+      select: { id: true, email: true, status: true },
+    });
+    if (!membership) throw new NotFoundException("Teacher membership not found.");
+    if (membership.status === SchoolMembershipStatus.SUSPENDED) {
+      throw new ConflictException("This teacher membership has already ended.");
+    }
+    if (membership.status === SchoolMembershipStatus.INVITE_SENDING) {
+      throw new ConflictException("Wait for the invitation to finish before ending teacher access.");
+    }
+
+    const endedAt = new Date();
+    const revokedGrants = await this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.schoolMembership.updateMany({
+        where: { id: membership.id, status: membership.status },
+        data: { status: SchoolMembershipStatus.SUSPENDED },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException("This teacher membership has already changed.");
+      }
+      const grants = await transaction.teacherSchoolAccessGrant.updateMany({
+        where: { teacherMembershipId: membership.id, revokedAt: null },
+        data: {
+          revokedAt: endedAt,
+          revokedByAuthId: actor.id,
+          revocationReason: "HOME_MEMBERSHIP_ENDED",
+        },
+      });
+      await transaction.invitation.updateMany({
+        where: {
+          schoolMembershipId: membership.id,
+          status: { in: [InvitationStatus.PENDING, InvitationStatus.SENT, InvitationStatus.FAILED] },
+        },
+        data: { status: InvitationStatus.REVOKED },
+      });
+      await this.audit(
+        transaction,
+        actor,
+        school.id,
+        "school.teacher.membership.ended",
+        "school_membership",
+        membership.id,
+        { email: membership.email, revokedGrantCount: grants.count },
+      );
+      return grants.count;
+    });
+    return { membershipId: membership.id, status: SchoolMembershipStatus.SUSPENDED, revokedGrants };
   }
 
   async retryTeacherInvitation(
@@ -327,6 +451,127 @@ export class SchoolPeopleService {
     }
   }
 
+  async transferStudent(
+    schoolSlug: string,
+    actor: AuthenticatedUser,
+    studentId: string,
+    input: TransferStudentDto,
+  ) {
+    const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, actor);
+    const reason = input.reason.trim();
+    if (reason.length < 3 || reason.length > 500) {
+      throw new BadRequestException("Provide a transfer reason between 3 and 500 characters.");
+    }
+    const targetClass = await this.prisma.classArm.findFirst({
+      where: { id: input.classArmId, schoolId: school.id },
+      select: {
+        id: true,
+        academicYearId: true,
+        name: true,
+        grade: { select: { name: true } },
+        campus: { select: { name: true } },
+        academicYear: { select: { name: true } },
+      },
+    });
+    if (!targetClass) {
+      throw new NotFoundException("Choose a destination class group belonging to this school.");
+    }
+
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const student = await transaction.student.findFirst({
+          where: { id: studentId, schoolId: school.id },
+          select: { id: true, firstName: true, lastName: true },
+        });
+        if (!student) throw new NotFoundException("Student not found in this school.");
+
+        const current = await transaction.studentEnrollment.findFirst({
+          where: {
+            schoolId: school.id,
+            studentId: student.id,
+            academicYearId: targetClass.academicYearId,
+            status: EnrollmentStatus.ACTIVE,
+          },
+          include: {
+            classArm: {
+              select: {
+                id: true,
+                name: true,
+                grade: { select: { name: true } },
+                campus: { select: { name: true } },
+              },
+            },
+          },
+        });
+        if (!current) {
+          throw new ConflictException(
+            "The student has no active placement in the destination academic year. Transfers must stay within the current academic year.",
+          );
+        }
+        if (current.classArmId === targetClass.id) {
+          throw new ConflictException("The student is already placed in this class group.");
+        }
+
+        const endedAt = new Date();
+        const ended = await transaction.studentEnrollment.updateMany({
+          where: { id: current.id, status: EnrollmentStatus.ACTIVE },
+          data: {
+            status: EnrollmentStatus.ENDED,
+            endsAt: endedAt,
+            transferReason: reason,
+            endedByAuthId: actor.id,
+          },
+        });
+        if (ended.count !== 1) {
+          throw new ConflictException("The student's current placement has already changed.");
+        }
+        const enrollment = await transaction.studentEnrollment.create({
+          data: {
+            schoolId: school.id,
+            studentId: student.id,
+            classArmId: targetClass.id,
+            academicYearId: targetClass.academicYearId,
+            startsAt: endedAt,
+          },
+          include: {
+            classArm: {
+              select: {
+                id: true,
+                name: true,
+                grade: { select: { name: true } },
+                campus: { select: { name: true } },
+                academicYear: { select: { id: true, name: true } },
+              },
+            },
+          },
+        });
+        await this.audit(
+          transaction,
+          actor,
+          school.id,
+          "school.student.transferred",
+          "student_enrollment",
+          enrollment.id,
+          {
+            studentId: student.id,
+            previousEnrollmentId: current.id,
+            previousClassArmId: current.classArmId,
+            destinationClassArmId: targetClass.id,
+            academicYearId: targetClass.academicYearId,
+            reason,
+            effectiveAt: endedAt.toISOString(),
+          },
+        );
+        return { student, previousEnrollmentId: current.id, enrollment };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("The student already has an active placement in this academic year.");
+      }
+      throw error;
+    }
+  }
+
   async importPeople(schoolSlug: string, actor: AuthenticatedUser, input: ImportPeopleDto) {
     const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, actor);
     if (input.type === "students") {
@@ -399,13 +644,35 @@ export class SchoolPeopleService {
       return email;
     });
     if (new Set(emails).size !== emails.length) throw new ConflictException("The import contains duplicate email addresses.");
+    const profiles = await this.prisma.profile.findMany({
+      where: { email: { in: emails } },
+      select: { id: true, email: true, authUserId: true },
+    });
+    const profileByEmail = new Map(profiles.map((profile) => [profile.email.toLowerCase(), profile]));
+    const otherHomeMemberships = await this.prisma.schoolMembership.findMany({
+      where: {
+        schoolId: { not: school.id },
+        role: SchoolMembershipRole.TEACHER,
+        status: { not: SchoolMembershipStatus.SUSPENDED },
+        OR: [
+          ...emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
+          ...(profiles.length ? [{ authUserId: { in: profiles.map((profile) => profile.authUserId) } }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (otherHomeMemberships.length) {
+      throw new ConflictException(
+        "One or more teachers already have active home-school memberships. End them before importing those teachers.",
+      );
+    }
     const existing = await this.prisma.schoolMembership.findMany({
       where: { schoolId: school.id, role: SchoolMembershipRole.TEACHER, email: { in: emails } },
       select: { email: true },
     });
     if (existing.length) throw new ConflictException(`Teacher memberships already exist: ${existing.map((item) => item.email).join(", ")}.`);
 
-    let memberships: { id: string; email: string }[];
+    let memberships: { id: string; email: string; authUserId: string | null }[];
     try {
       memberships = await this.prisma.$transaction(async (transaction) => {
         const created = [];
@@ -413,13 +680,19 @@ export class SchoolPeopleService {
           const membership = await transaction.schoolMembership.create({
             data: {
               schoolId: school.id,
+              ...(profileByEmail.has(email)
+                ? {
+                    authUserId: profileByEmail.get(email)!.authUserId,
+                    profileId: profileByEmail.get(email)!.id,
+                  }
+                : {}),
               email,
               role: SchoolMembershipRole.TEACHER,
               status: SchoolMembershipStatus.INVITE_PENDING,
               roleAssignments: { create: { role: { connect: { code: "TEACHER" } } } },
               teacherProfile: { create: { schoolId: school.id } },
             },
-            select: { id: true, email: true },
+            select: { id: true, email: true, authUserId: true },
           });
           await this.audit(transaction, actor, school.id, "school.teacher.imported", "school_membership", membership.id, { email });
           created.push(membership);
@@ -435,6 +708,15 @@ export class SchoolPeopleService {
 
     const results = [];
     for (const membership of memberships) {
+      if (membership.authUserId) {
+        results.push({
+          membershipId: membership.id,
+          email: membership.email,
+          status: SchoolMembershipStatus.INVITE_PENDING,
+          requiresSignIn: true,
+        });
+        continue;
+      }
       try {
         await this.sendRoleInvite(school.id, school.slug, membership.id, actor, SchoolMembershipRole.TEACHER);
         results.push({ membershipId: membership.id, email: membership.email, status: SchoolMembershipStatus.INVITED });
@@ -465,6 +747,9 @@ export class SchoolPeopleService {
     ]);
     if (!student || !guardianMembership) {
       throw new NotFoundException("Choose a student and guardian membership from this school.");
+    }
+    if (guardianMembership.status === SchoolMembershipStatus.SUSPENDED) {
+      throw new ConflictException("The guardian's school membership is suspended.");
     }
     const permissions = this.guardianPermissions(input.permissions);
 
@@ -499,6 +784,58 @@ export class SchoolPeopleService {
     }
   }
 
+  async revokeGuardianRelationship(
+    schoolSlug: string,
+    actor: AuthenticatedUser,
+    relationshipId: string,
+    input: RevokeGuardianRelationshipDto,
+  ) {
+    const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, actor);
+    const relationship = await this.prisma.guardianRelationship.findFirst({
+      where: {
+        id: relationshipId,
+        schoolId: school.id,
+        status: { in: ["ACTIVE", "PENDING"] },
+      },
+      select: { id: true, status: true, studentId: true, guardianMembershipId: true },
+    });
+    if (!relationship) {
+      throw new NotFoundException("Active guardian relationship not found.");
+    }
+
+    const revokedAt = new Date();
+    const reason = input.reason?.trim() || "Revoked by school administrator";
+    await this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.guardianRelationship.updateMany({
+        where: { id: relationship.id, status: relationship.status },
+        data: {
+          status: "REVOKED",
+          revokedAt,
+          revokedByAuthId: actor.id,
+          revocationReason: reason,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException("This guardian relationship has already changed.");
+      }
+      await this.audit(
+        transaction,
+        actor,
+        school.id,
+        "school.guardian.relationship.revoked",
+        "guardian_relationship",
+        relationship.id,
+        {
+          studentId: relationship.studentId,
+          guardianMembershipId: relationship.guardianMembershipId,
+          previousStatus: relationship.status,
+          reason,
+        },
+      );
+    });
+    return { relationshipId: relationship.id, status: "REVOKED", revokedAt };
+  }
+
   async inviteGuardian(schoolSlug: string, actor: AuthenticatedUser, input: InviteGuardianDto) {
     const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, actor);
     const email = input.email.trim().toLowerCase();
@@ -508,46 +845,112 @@ export class SchoolPeopleService {
     });
     if (!student) throw new NotFoundException("Student record not found in this school.");
     const permissions = this.guardianPermissions(input.permissions);
+    const profile = await this.prisma.profile.findUnique({
+      where: { email },
+      select: { id: true, authUserId: true },
+    });
 
-    let membershipId: string;
+    let membership: {
+      id: string;
+      email: string;
+      status: SchoolMembershipStatus;
+      authUserId: string | null;
+      relationshipId: string;
+    };
     try {
-      const membership = await this.prisma.$transaction(async (transaction) => {
-        const created = await transaction.schoolMembership.create({
-          data: {
+      membership = await this.prisma.$transaction(async (transaction) => {
+        let parentMembership = await transaction.schoolMembership.findFirst({
+          where: {
             schoolId: school.id,
-            email,
             role: SchoolMembershipRole.PARENT,
-            status: SchoolMembershipStatus.INVITE_PENDING,
-            roleAssignments: { create: { role: { connect: { code: "PARENT" } } } },
+            email: { equals: email, mode: "insensitive" },
           },
-          select: { id: true },
+          select: { id: true, email: true, status: true, authUserId: true },
         });
-        await transaction.guardianRelationship.create({
+        if (parentMembership?.status === SchoolMembershipStatus.SUSPENDED) {
+          throw new ConflictException(
+            "This guardian's school access is suspended. Review the existing membership before re-inviting them.",
+          );
+        }
+        if (!parentMembership) {
+          parentMembership = await transaction.schoolMembership.create({
+            data: {
+              schoolId: school.id,
+              email,
+              ...(profile ? { authUserId: profile.authUserId, profileId: profile.id } : {}),
+              role: SchoolMembershipRole.PARENT,
+              status: SchoolMembershipStatus.INVITE_PENDING,
+              roleAssignments: { create: { role: { connect: { code: "PARENT" } } } },
+            },
+            select: { id: true, email: true, status: true, authUserId: true },
+          });
+        }
+        const relationship = await transaction.guardianRelationship.create({
           data: {
             schoolId: school.id,
-            guardianMembershipId: created.id,
+            guardianMembershipId: parentMembership.id,
             studentId: student.id,
             relationship: input.relationship.trim(),
             permissions,
-            status: "PENDING",
+            status: parentMembership.status === SchoolMembershipStatus.ACTIVE ? "ACTIVE" : "PENDING",
           },
+          select: { id: true },
         });
-        await this.audit(transaction, actor, school.id, "school.guardian.invitation_requested", "school_membership", created.id, {
-          email,
-          studentId: student.id,
-        });
-        return created;
+        await this.audit(
+          transaction,
+          actor,
+          school.id,
+          parentMembership.status === SchoolMembershipStatus.ACTIVE
+            ? "school.guardian.relationship.created"
+            : "school.guardian.invitation_requested",
+          "school_membership",
+          parentMembership.id,
+          { email, studentId: student.id, relationshipId: relationship.id },
+        );
+        return { ...parentMembership, relationshipId: relationship.id };
       });
-      membershipId = membership.id;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        throw new ConflictException("This email already has a parent membership in the school.");
+        throw new ConflictException("This guardian is already linked to the student or a concurrent invitation was created.");
       }
       throw error;
     }
 
-    await this.sendRoleInvite(school.id, school.slug, membershipId, actor, SchoolMembershipRole.PARENT);
-    return { membershipId, email, status: SchoolMembershipStatus.INVITED };
+    if (membership.status === SchoolMembershipStatus.ACTIVE) {
+      return {
+        membershipId: membership.id,
+        relationshipId: membership.relationshipId,
+        email,
+        status: SchoolMembershipStatus.ACTIVE,
+      };
+    }
+    if (membership.authUserId) {
+      return {
+        membershipId: membership.id,
+        relationshipId: membership.relationshipId,
+        email,
+        status: membership.status,
+        requiresSignIn: true,
+      };
+    }
+    if (
+      membership.status === SchoolMembershipStatus.INVITE_PENDING ||
+      membership.status === SchoolMembershipStatus.INVITE_FAILED
+    ) {
+      await this.sendRoleInvite(school.id, school.slug, membership.id, actor, SchoolMembershipRole.PARENT);
+      return {
+        membershipId: membership.id,
+        relationshipId: membership.relationshipId,
+        email,
+        status: SchoolMembershipStatus.INVITED,
+      };
+    }
+    return {
+      membershipId: membership.id,
+      relationshipId: membership.relationshipId,
+      email,
+      status: membership.status,
+    };
   }
 
   async retryGuardianInvitation(schoolSlug: string, actor: AuthenticatedUser, membershipId: string) {
@@ -914,7 +1317,7 @@ export class SchoolPeopleService {
   ) {
     const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, actor);
     const assignment = await this.prisma.teacherAssignment.findFirst({
-      where: { id: assignmentId, schoolId: school.id },
+      where: { id: assignmentId, schoolId: school.id, status: TeacherAssignmentStatus.ACTIVE },
       select: { id: true, teacherMembershipId: true, subjectOfferingId: true },
     });
     if (!assignment) {
@@ -922,17 +1325,23 @@ export class SchoolPeopleService {
     }
 
     await this.prisma.$transaction(async (transaction) => {
-      const deleted = await transaction.teacherAssignment.deleteMany({
-        where: { id: assignment.id, schoolId: school.id },
+      const endedAt = new Date();
+      const ended = await transaction.teacherAssignment.updateMany({
+        where: { id: assignment.id, schoolId: school.id, status: TeacherAssignmentStatus.ACTIVE },
+        data: {
+          status: TeacherAssignmentStatus.ENDED,
+          endedAt,
+          endedByAuthId: actor.id,
+        },
       });
-      if (deleted.count !== 1) {
+      if (ended.count !== 1) {
         throw new ConflictException("This teacher assignment has already changed.");
       }
       await this.audit(
         transaction,
         actor,
         school.id,
-        "school.teacher.unassigned",
+        "school.teacher.assignment.ended",
         "teacher_assignment",
         assignment.id,
         {
@@ -942,7 +1351,7 @@ export class SchoolPeopleService {
       );
     });
 
-    return { assignmentId: assignment.id, removed: true };
+    return { assignmentId: assignment.id, status: TeacherAssignmentStatus.ENDED };
   }
 
   private async sendTeacherInvite(

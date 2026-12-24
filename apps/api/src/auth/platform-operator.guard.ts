@@ -10,10 +10,10 @@ export class PlatformOperatorGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const operator = await this.prisma.platformOperator.findUnique({
       where: { authUserId: request.user.id },
-      select: { active: true },
+      select: { status: true },
     });
 
-    if (!operator?.active) {
+    if (operator?.status !== "ACTIVE") {
       throw new ForbiddenException("This account is not an authorized SmartSchools platform operator.");
     }
 

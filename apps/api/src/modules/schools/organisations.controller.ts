@@ -1,7 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from "@nestjs/common";
 import type { AuthenticatedRequest } from "../../auth/authenticated-request";
 import { SupabaseAuthGuard } from "../../auth/supabase-auth.guard";
-import { CreateOrganisationSchoolDto } from "./school-application.dto";
+import {
+  CreateOrganisationSchoolApplicationDto,
+  CreateTeacherSchoolAccessGrantDto,
+} from "./school-application.dto";
 import { SchoolApplicationService } from "./school-application.service";
 
 @Controller("organisations/:organisationSlug/schools")
@@ -14,13 +17,13 @@ export class OrganisationsController {
     return this.applications.listOrganisationSchools(slug, request.user);
   }
 
-  @Post()
-  create(
+  @Post("applications")
+  submitSchoolApplication(
     @Param("organisationSlug") slug: string,
     @Req() request: AuthenticatedRequest,
-    @Body() input: CreateOrganisationSchoolDto,
+    @Body() input: CreateOrganisationSchoolApplicationDto,
   ) {
-    return this.applications.createOrganisationSchool(slug, request.user, input);
+    return this.applications.submitOrganisationSchoolApplication(slug, request.user, input);
   }
 
   @Post(":schoolId/invite-admin")
@@ -30,5 +33,23 @@ export class OrganisationsController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.applications.inviteOrganisationSchoolAdministrator(slug, schoolId, request.user);
+  }
+
+  @Post("teacher-access-grants")
+  createTeacherAccessGrant(
+    @Param("organisationSlug") slug: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() input: CreateTeacherSchoolAccessGrantDto,
+  ) {
+    return this.applications.createTeacherSchoolAccessGrant(slug, request.user, input);
+  }
+
+  @Delete("teacher-access-grants/:grantId")
+  revokeTeacherAccessGrant(
+    @Param("organisationSlug") slug: string,
+    @Param("grantId", new ParseUUIDPipe()) grantId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.applications.revokeTeacherSchoolAccessGrant(slug, request.user, grantId);
   }
 }

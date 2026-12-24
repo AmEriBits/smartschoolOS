@@ -5,13 +5,17 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import type { AuthenticatedRequest } from "../../auth/authenticated-request";
 import { PlatformOperatorGuard } from "../../auth/platform-operator.guard";
 import { SupabaseAuthGuard } from "../../auth/supabase-auth.guard";
-import { RejectSchoolApplicationDto } from "./school-application.dto";
+import {
+  RejectSchoolApplicationDto,
+  UpdatePlatformSchoolIdentityDto,
+} from "./school-application.dto";
 import { SchoolApplicationService } from "./school-application.service";
 
 @Controller("platform")
@@ -48,9 +52,23 @@ export class PlatformSchoolsController {
     return this.applications.listPlatformSchools();
   }
 
+  @Get("organisations")
+  listOrganisations() {
+    return this.applications.listPlatformOrganisations();
+  }
+
   @Get("schools/:id")
   getSchool(@Param("id", new ParseUUIDPipe()) id: string) {
     return this.applications.getPlatformSchoolDetail(id);
+  }
+
+  @Put("schools/:id/identity")
+  updateSchoolIdentity(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: UpdatePlatformSchoolIdentityDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.applications.updatePlatformSchoolIdentity(id, request.user, input);
   }
 
   @Post("schools/:id/invite-admin")

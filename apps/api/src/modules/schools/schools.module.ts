@@ -13,16 +13,22 @@ import { TeacherWorkspaceController } from "../school-setup/teacher-workspace.co
 import { TeacherWorkspaceService } from "../school-setup/teacher-workspace.service";
 import { StudentWorkspaceController } from "../school-setup/student-workspace.controller";
 import { StudentWorkspaceService } from "../school-setup/student-workspace.service";
-import { ParentWorkspaceController } from "../school-setup/parent-workspace.controller";
+import {
+  ParentFamilyWorkspaceController,
+  ParentWorkspaceController,
+} from "../school-setup/parent-workspace.controller";
 import { ParentWorkspaceService } from "../school-setup/parent-workspace.service";
 import { InvitationExpiryService } from "../school-setup/invitation-expiry.service";
 import { InvitationsController } from "./invitations.controller";
 import { InvitationExpiryCronController } from "./invitation-expiry-cron.controller";
+import { PlatformOperatorsController } from "./platform-operators.controller";
+import { PlatformOperatorService } from "./platform-operator.service";
 
 @Module({
   imports: [AuthModule],
   controllers: [
     PlatformSchoolsController,
+    PlatformOperatorsController,
     SchoolApplicationsController,
     OrganisationsController,
     SchoolsController,
@@ -31,6 +37,7 @@ import { InvitationExpiryCronController } from "./invitation-expiry-cron.control
     TeacherWorkspaceController,
     StudentWorkspaceController,
     ParentWorkspaceController,
+    ParentFamilyWorkspaceController,
     InvitationsController,
     InvitationExpiryCronController,
   ],
@@ -42,6 +49,7 @@ import { InvitationExpiryCronController } from "./invitation-expiry-cron.control
     StudentWorkspaceService,
     ParentWorkspaceService,
     InvitationExpiryService,
+    PlatformOperatorService,
   ],
 })
 export class SchoolsModule {}

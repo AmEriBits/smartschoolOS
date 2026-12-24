@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
+  EnrollmentStatus,
   OrganisationMembershipRole,
   OrganisationMembershipStatus,
   Prisma,
@@ -21,7 +22,12 @@ import { randomBytes } from "node:crypto";
 import type { AuthenticatedUser } from "../../auth/authenticated-user";
 import { SupabaseAuthService } from "../../auth/supabase-auth.service";
 import { PrismaService } from "../../database/prisma.service";
-import type { CreateOrganisationSchoolDto, CreateSchoolApplicationDto } from "./school-application.dto";
+import type {
+  CreateOrganisationSchoolApplicationDto,
+  CreateSchoolApplicationDto,
+  CreateTeacherSchoolAccessGrantDto,
+  UpdatePlatformSchoolIdentityDto,
+} from "./school-application.dto";
 
 @Injectable()
 export class SchoolApplicationService {
@@ -318,133 +324,499 @@ export class SchoolApplicationService {
   }
 
   async listOrganisationSchools(organisationSlug: string, user: AuthenticatedUser) {
-    const organisation = await this.authorizeOrganisationAdmin(organisationSlug, user);
-    return this.prisma.school.findMany({
-      where: { organisationId: organisation.id },
-      orderBy: { name: "asc" },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        schoolCode: true,
-        location: true,
-        schoolType: true,
-        status: true,
-        discoverable: true,
-        campuses: {
-          orderBy: { isMainSite: "desc" },
-          select: { id: true, name: true, address: true, isMainSite: true },
+    const organisation = await this.findOrganisation(organisationSlug, user);
+    const membership = await this.prisma.organisationMembership.findFirst({
+      where: {
+        organisationId: organisation.id,
+        authUserId: user.id,
+        status: OrganisationMembershipStatus.ACTIVE,
+        roleAssignments: {
+          some: {
+            role: {
+              code: "ORGANISATION_ADMIN",
+              permissions: { some: { permission: { code: "organisation.read" } } },
+            },
+          },
         },
-        memberships: {
-          where: { role: SchoolMembershipRole.SCHOOL_ADMIN },
-          select: { email: true, status: true },
-          take: 1,
+      },
+      select: {
+        roleAssignments: {
+          select: {
+            role: {
+              select: {
+                permissions: { select: { permission: { select: { code: true } } } },
+              },
+            },
+          },
         },
       },
     });
+    const organisationPermissions = new Set(
+      membership?.roleAssignments.flatMap((assignment) =>
+        assignment.role.permissions.map(({ permission }) => permission.code),
+      ) ?? [],
+    );
+    if (!membership) {
+      const schoolAdminMembership = await this.prisma.schoolMembership.findFirst({
+        where: {
+          authUserId: user.id,
+          role: SchoolMembershipRole.SCHOOL_ADMIN,
+          status: SchoolMembershipStatus.ACTIVE,
+          school: { organisationId: organisation.id },
+          roleAssignments: {
+            some: {
+              role: {
+                code: "SCHOOL_ADMIN",
+                permissions: { some: { permission: { code: "school.read" } } },
+              },
+            },
+          },
+        },
+        select: { id: true },
+      });
+      if (!schoolAdminMembership) {
+        throw new ForbiddenException("An active organisation or school administrator membership is required.");
+      }
+    }
+
+    const canManageAdministrators = organisationPermissions.has("school.manage");
+    const [schools, pendingApplications] = await Promise.all([
+      this.prisma.school.findMany({
+        where: { organisationId: organisation.id },
+        orderBy: { name: "asc" },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          schoolCode: true,
+          location: true,
+          schoolType: true,
+          status: true,
+          discoverable: true,
+          campuses: {
+            orderBy: { isMainSite: "desc" },
+            select: { id: true, name: true, address: true, isMainSite: true },
+          },
+          classArms: {
+            orderBy: [{ academicYear: { startsOn: "desc" } }, { name: "asc" }],
+            select: {
+              id: true,
+              name: true,
+              grade: { select: { name: true } },
+              campus: { select: { id: true, name: true } },
+              academicYear: { select: { name: true } },
+            },
+          },
+          memberships: {
+            where: {
+              role: SchoolMembershipRole.SCHOOL_ADMIN,
+              ...(canManageAdministrators ? {} : { authUserId: user.id }),
+            },
+            select: { email: true, status: true },
+            take: 1,
+          },
+        },
+      }),
+      membership
+        ? this.prisma.schoolApplication.findMany({
+            where: {
+              organisationId: organisation.id,
+              status: SchoolApplicationStatus.PENDING_REVIEW,
+            },
+            orderBy: { createdAt: "desc" },
+            select: { id: true, schoolName: true, status: true, createdAt: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const teacherAccess = canManageAdministrators
+      ? await Promise.all([
+          this.prisma.schoolMembership.findMany({
+            where: {
+              role: SchoolMembershipRole.TEACHER,
+              status: SchoolMembershipStatus.ACTIVE,
+              authUserId: { not: null },
+              school: { organisationId: organisation.id, status: SchoolStatus.ACTIVE },
+              roleAssignments: {
+                some: {
+                  role: {
+                    code: "TEACHER",
+                    permissions: { some: { permission: { code: "teaching.workspace.access" } } },
+                  },
+                },
+              },
+            },
+            orderBy: [{ school: { name: "asc" } }, { email: "asc" }],
+            select: { id: true, email: true, school: { select: { id: true, name: true } } },
+          }),
+          this.prisma.teacherSchoolAccessGrant.findMany({
+            where: {
+              teacherMembership: {
+                status: SchoolMembershipStatus.ACTIVE,
+                school: { organisationId: organisation.id },
+              },
+              targetSchool: { organisationId: organisation.id, status: SchoolStatus.ACTIVE },
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+            },
+            orderBy: { expiresAt: "asc" },
+            select: {
+              id: true,
+              reason: true,
+              expiresAt: true,
+              teacherMembership: {
+                select: { id: true, email: true, school: { select: { id: true, name: true } } },
+              },
+              targetSchool: { select: { id: true, name: true } },
+              campuses: { select: { campus: { select: { id: true, name: true } } } },
+              classArms: {
+                select: {
+                  classArm: {
+                    select: {
+                      id: true,
+                      name: true,
+                      grade: { select: { name: true } },
+                      campus: { select: { name: true } },
+                      academicYear: { select: { name: true } },
+                    },
+                  },
+                },
+              },
+              includeClassRosters: true,
+            },
+          }),
+        ])
+      : null;
+
+    return {
+      organisation: { name: organisation.name, slug: organisation.slug },
+      capabilities: {
+        canAddCampuses: canManageAdministrators,
+        canRequestSchools: organisationPermissions.has("school.create"),
+        canManageAdministrators,
+      },
+      schools,
+      pendingApplications,
+      teacherAccess: teacherAccess
+        ? { teachers: teacherAccess[0], grants: teacherAccess[1] }
+        : null,
+    };
   }
 
-  async createOrganisationSchool(
+  async createTeacherSchoolAccessGrant(
     organisationSlug: string,
     user: AuthenticatedUser,
-    input: CreateOrganisationSchoolDto,
+    input: CreateTeacherSchoolAccessGrantDto,
+  ) {
+    const organisation = await this.authorizeOrganisationAdmin(
+      organisationSlug,
+      user,
+      "school.manage",
+    );
+    const [teacher, targetSchool] = await Promise.all([
+      this.prisma.schoolMembership.findFirst({
+        where: {
+          id: input.teacherMembershipId,
+          role: SchoolMembershipRole.TEACHER,
+          status: SchoolMembershipStatus.ACTIVE,
+          authUserId: { not: null },
+          school: { organisationId: organisation.id, status: SchoolStatus.ACTIVE },
+          roleAssignments: {
+            some: {
+              role: {
+                code: "TEACHER",
+                permissions: { some: { permission: { code: "teaching.workspace.access" } } },
+              },
+            },
+          },
+        },
+        select: { id: true, schoolId: true, authUserId: true, school: { select: { name: true } } },
+      }),
+      this.prisma.school.findFirst({
+        where: {
+          id: input.targetSchoolId,
+          organisationId: organisation.id,
+          status: SchoolStatus.ACTIVE,
+        },
+        select: { id: true, name: true },
+      }),
+    ]);
+    if (!teacher) {
+      throw new NotFoundException("Choose an active teacher in this organisation.");
+    }
+    if (!teacher.authUserId) {
+      throw new ConflictException("The teacher must have an active verified account before access can be granted.");
+    }
+    const suspendedOrganisationAccess = await this.prisma.organisationMembership.findFirst({
+      where: {
+        organisationId: organisation.id,
+        authUserId: teacher.authUserId,
+        status: OrganisationMembershipStatus.SUSPENDED,
+      },
+      select: { id: true },
+    });
+    if (suspendedOrganisationAccess) {
+      throw new ConflictException("The teacher's organisation access is suspended.");
+    }
+    if (!targetSchool) {
+      throw new NotFoundException("Choose an active school in this organisation.");
+    }
+    if (teacher.schoolId === targetSchool.id) {
+      throw new BadRequestException("Cross-school access must target a different school.");
+    }
+
+    const campuses = await this.prisma.campus.findMany({
+      where: { id: { in: input.campusIds }, schoolId: targetSchool.id },
+      select: { id: true },
+    });
+    if (campuses.length !== input.campusIds.length) {
+      throw new BadRequestException("Every selected campus must belong to the target school.");
+    }
+
+    const classArms = await this.prisma.classArm.findMany({
+      where: { id: { in: input.classArmIds }, schoolId: targetSchool.id },
+      select: { id: true, campusId: true },
+    });
+    if (classArms.length !== input.classArmIds.length) {
+      throw new BadRequestException("Every selected class must belong to the target school.");
+    }
+    if (classArms.some((classArm) => !input.campusIds.includes(classArm.campusId))) {
+      throw new BadRequestException("Every selected class must be within an approved campus.");
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(input.expiresAt);
+    if (
+      Number.isNaN(expiresAt.getTime()) ||
+      expiresAt <= now ||
+      expiresAt.getTime() > now.getTime() + 365 * 24 * 60 * 60 * 1000
+    ) {
+      throw new BadRequestException("Access must expire within the next 365 days.");
+    }
+    const reason = input.reason.trim();
+    if (reason.length < 8 || reason.length > 500) {
+      throw new BadRequestException("Provide a reason between 8 and 500 characters.");
+    }
+
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const activeTeacher = await transaction.$queryRaw<{ id: string }[]>`
+          SELECT "id"
+          FROM "SchoolMembership"
+          WHERE "id" = ${teacher.id}::uuid
+            AND "status" = 'ACTIVE'::"SchoolMembershipStatus"
+          FOR UPDATE
+        `;
+        if (!activeTeacher.length) {
+          throw new ConflictException("The teacher's home-school membership is no longer active.");
+        }
+        const grant = await transaction.teacherSchoolAccessGrant.upsert({
+          where: {
+            teacherMembershipId_targetSchoolId: {
+              teacherMembershipId: teacher.id,
+              targetSchoolId: targetSchool.id,
+            },
+          },
+          create: {
+            teacherMembershipId: teacher.id,
+            targetSchoolId: targetSchool.id,
+            grantedByAuthId: user.id,
+            reason,
+            expiresAt,
+            includeClassRosters: input.includeClassRosters ?? false,
+            revocationReason: null,
+            campuses: { create: input.campusIds.map((campusId) => ({ campusId })) },
+            classArms: { create: input.classArmIds.map((classArmId) => ({ classArmId })) },
+          },
+          update: {
+            grantedByAuthId: user.id,
+            reason,
+            expiresAt,
+            revokedAt: null,
+            revokedByAuthId: null,
+            revocationReason: null,
+            includeClassRosters: input.includeClassRosters ?? false,
+            campuses: {
+              deleteMany: {},
+              create: input.campusIds.map((campusId) => ({ campusId })),
+            },
+            classArms: {
+              deleteMany: {},
+              create: input.classArmIds.map((classArmId) => ({ classArmId })),
+            },
+          },
+          select: { id: true, expiresAt: true },
+        });
+        await transaction.auditEvent.create({
+          data: {
+            actorAuthId: user.id,
+            actorEmail: user.email,
+            action: "school.teacher.cross_school_access.granted",
+            entityType: "teacher_school_access_grant",
+            entityId: grant.id,
+            details: {
+              organisationId: organisation.id,
+              teacherMembershipId: teacher.id,
+              homeSchoolId: teacher.schoolId,
+              targetSchoolId: targetSchool.id,
+              campusIds: input.campusIds,
+              classArmIds: input.classArmIds,
+              includeClassRosters: input.includeClassRosters ?? false,
+              expiresAt: expiresAt.toISOString(),
+              reason,
+            },
+          },
+        });
+        return {
+          id: grant.id,
+          expiresAt: grant.expiresAt,
+          teacher: { membershipId: teacher.id, homeSchool: teacher.school.name },
+          targetSchool,
+        };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("This teacher already has a current access grant for the target school.");
+      }
+      throw error;
+    }
+  }
+
+  async revokeTeacherSchoolAccessGrant(
+    organisationSlug: string,
+    user: AuthenticatedUser,
+    grantId: string,
+  ) {
+    const organisation = await this.authorizeOrganisationAdmin(
+      organisationSlug,
+      user,
+      "school.manage",
+    );
+    const grant = await this.prisma.teacherSchoolAccessGrant.findFirst({
+      where: {
+        id: grantId,
+        teacherMembership: { school: { organisationId: organisation.id } },
+        targetSchool: { organisationId: organisation.id },
+        revokedAt: null,
+      },
+      select: { id: true, targetSchoolId: true },
+    });
+    if (!grant) {
+      throw new NotFoundException("Active teacher access grant not found.");
+    }
+
+    const revokedAt = new Date();
+    await this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.teacherSchoolAccessGrant.updateMany({
+        where: { id: grant.id, revokedAt: null },
+        data: {
+          revokedAt,
+          revokedByAuthId: user.id,
+          revocationReason: "REVOKED_BY_ORGANISATION_ADMIN",
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException("This teacher access grant has already changed.");
+      }
+      await transaction.auditEvent.create({
+        data: {
+          actorAuthId: user.id,
+          actorEmail: user.email,
+          action: "school.teacher.cross_school_access.revoked",
+          entityType: "teacher_school_access_grant",
+          entityId: grant.id,
+          details: { organisationId: organisation.id, targetSchoolId: grant.targetSchoolId },
+        },
+      });
+    });
+    return { id: grant.id, revokedAt };
+  }
+
+  async submitOrganisationSchoolApplication(
+    organisationSlug: string,
+    user: AuthenticatedUser,
+    input: CreateOrganisationSchoolApplicationDto,
   ) {
     const organisation = await this.authorizeOrganisationAdmin(organisationSlug, user, "school.create");
     const name = input.schoolName.trim();
     const firstCampusName = input.firstCampusName.trim();
+    const schoolAddress = input.schoolAddress.trim();
     const location = input.location.trim();
+    const contactName = input.contactName.trim();
+    const contactPhone = input.contactPhone.trim();
     const administratorEmail = input.administratorEmail.trim().toLowerCase();
-    if (!name || !firstCampusName || !location) {
-      throw new BadRequestException("School name, first campus, and location are required.");
+    const registrationNumber = input.registrationNumber?.trim() || null;
+    const officialDomain = this.normalizeDomain(input.officialDomain);
+    if (input.officialDomain?.trim() && !officialDomain) {
+      throw new BadRequestException("Enter a valid official school domain.");
+    }
+    if (!name || !firstCampusName || !schoolAddress || !location || !contactName || !contactPhone) {
+      throw new BadRequestException("School, first campus, address, location, and representative contact details are required.");
     }
 
-    const baseSlug = this.slugify(name);
-    if (!baseSlug) throw new BadRequestException("The school name cannot be used to create a school URL.");
     const existingSchool = await this.prisma.school.findFirst({
       where: { organisationId: organisation.id, name: { equals: name, mode: "insensitive" } },
       select: { id: true },
     });
     if (existingSchool) throw new ConflictException("A school with that name already exists in this organisation.");
-    const assignToCurrentUser = administratorEmail === user.email?.toLowerCase();
-    let createdSchool: { id: string; name: string; slug: string; schoolCode: string };
-    for (let attempt = 0; ; attempt += 1) {
-      const slug = await this.uniqueSlug(baseSlug, attempt);
-      const schoolCode = this.createSchoolCode();
-      try {
-        createdSchool = await this.prisma.$transaction(async (transaction) => {
-          const school = await transaction.school.create({
-            data: {
-              organisationId: organisation.id,
-              name,
-              slug,
-              schoolCode,
-              location,
-              schoolType: input.schoolType,
-              status: SchoolStatus.ONBOARDING,
-              discoverable: false,
-              campuses: { create: { name: firstCampusName, address: location, isMainSite: true } },
-              memberships: {
-                create: {
-                  email: administratorEmail,
-                  role: SchoolMembershipRole.SCHOOL_ADMIN,
-                  authUserId: assignToCurrentUser ? user.id : undefined,
-                  status: assignToCurrentUser ? SchoolMembershipStatus.ACTIVE : SchoolMembershipStatus.INVITE_PENDING,
-                  acceptedAt: assignToCurrentUser ? new Date() : undefined,
-                  profile: assignToCurrentUser ? { connect: { authUserId: user.id } } : undefined,
-                  roleAssignments: {
-                    create: { role: { connect: { code: "SCHOOL_ADMIN" } } },
-                  },
-                },
-              },
-            },
-            select: { id: true, name: true, slug: true, schoolCode: true },
-          });
-          await transaction.auditEvent.create({
-            data: {
-              actorAuthId: user.id,
-              actorEmail: user.email,
-              action: "school.provisioned",
-              entityType: "school",
-              entityId: school.id,
-              details: { organisationId: organisation.id, firstCampusName, location },
-            },
-          });
-          return school;
-        });
-        break;
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-          const target = error.meta?.target;
-          const targetName = Array.isArray(target) ? target.join(",") : String(target ?? "");
-          if (targetName.includes("organisationId") && targetName.includes("name")) {
-            throw new ConflictException("A school with that name already exists in this organisation.");
-          }
-        }
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && attempt < 4) {
-          continue;
-        }
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-          throw new ConflictException("A unique school identifier could not be allocated. Please retry.");
-        }
-        throw error;
-      }
+    const activeStatuses = [
+      SchoolApplicationStatus.PENDING_REVIEW,
+      SchoolApplicationStatus.APPROVED,
+      SchoolApplicationStatus.PROVISIONING,
+      SchoolApplicationStatus.ACTIVE,
+    ];
+    const duplicate = await this.prisma.schoolApplication.findFirst({
+      where: {
+        status: { in: activeStatuses },
+        OR: [
+          { organisationId: organisation.id, schoolName: { equals: name, mode: "insensitive" } },
+          ...(registrationNumber ? [{ registrationNumber: { equals: registrationNumber, mode: "insensitive" as const } }] : []),
+          ...(officialDomain ? [{ officialDomain: { equals: officialDomain, mode: "insensitive" as const } }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictException("A current application already exists for this school, registration number, or official domain.");
     }
 
-    let invitationStatus: "INVITED" | "ALREADY_AUTHENTICATED" | "INVITE_FAILED" = assignToCurrentUser
-      ? "ALREADY_AUTHENTICATED"
-      : "INVITED";
-    if (!assignToCurrentUser) {
-      try {
-        await this.sendAdministratorInvite(createdSchool.id, createdSchool.slug, user);
-      } catch {
-        invitationStatus = "INVITE_FAILED";
-      }
+    const applicantEmail = user.email?.trim().toLowerCase();
+    if (!applicantEmail || !user.emailConfirmedAt) {
+      throw new ForbiddenException("Verify your email address before submitting a school application.");
     }
-    return {
-      ...createdSchool,
-      administratorEmail,
-      invitationStatus,
-    };
+    return this.prisma.$transaction(async (transaction) => {
+      const application = await transaction.schoolApplication.create({
+        data: {
+          organisationId: organisation.id,
+          organisationName: organisation.name,
+          schoolName: name,
+          firstCampusName,
+          schoolAddress,
+          location,
+          schoolType: input.schoolType,
+          ownershipType: input.ownershipType,
+          registrationNumber,
+          officialDomain,
+          contactName,
+          contactPhone,
+          contactEmail: applicantEmail,
+          administratorEmail,
+          applicantAuthId: user.id,
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+        select: { id: true, schoolName: true, status: true, createdAt: true },
+      });
+      await transaction.auditEvent.create({
+        data: {
+          actorAuthId: user.id,
+          actorEmail: applicantEmail,
+          action: "school.application.submitted",
+          entityType: "school_application",
+          entityId: application.id,
+          details: { organisationId: organisation.id, schoolName: name, firstCampusName },
+        },
+      });
+      return application;
+    });
   }
 
   async inviteOrganisationSchoolAdministrator(
@@ -467,14 +839,7 @@ export class SchoolApplicationService {
     user: AuthenticatedUser,
     permissionCode = "organisation.read",
   ) {
-    if (!user.emailConfirmedAt) {
-      throw new ForbiddenException("Verify your email address before managing an organisation.");
-    }
-    const organisation = await this.prisma.organisation.findUnique({
-      where: { slug: organisationSlug },
-      select: { id: true, name: true, slug: true },
-    });
-    if (!organisation) throw new NotFoundException("Organisation not found.");
+    const organisation = await this.findOrganisation(organisationSlug, user);
     const membership = await this.prisma.organisationMembership.findFirst({
       where: {
         organisationId: organisation.id,
@@ -492,6 +857,18 @@ export class SchoolApplicationService {
       select: { id: true },
     });
     if (!membership) throw new ForbiddenException("An active organisation administrator membership is required.");
+    return organisation;
+  }
+
+  private async findOrganisation(organisationSlug: string, user: AuthenticatedUser) {
+    if (!user.emailConfirmedAt) {
+      throw new ForbiddenException("Verify your email address before managing an organisation.");
+    }
+    const organisation = await this.prisma.organisation.findUnique({
+      where: { slug: organisationSlug },
+      select: { id: true, name: true, slug: true },
+    });
+    if (!organisation) throw new NotFoundException("Organisation not found.");
     return organisation;
   }
 
@@ -574,20 +951,33 @@ export class SchoolApplicationService {
     if (!baseSlug) {
       throw new BadRequestException("The school name cannot be used to create a school URL.");
     }
-    const baseOrganisationSlug = this.slugify(application.organisationName);
-    if (!baseOrganisationSlug) {
-      throw new BadRequestException("The organisation name cannot be used to create an organisation URL.");
+    const existingOrganisation = application.organisationId
+      ? await this.prisma.organisation.findUnique({
+          where: { id: application.organisationId },
+          select: { id: true, slug: true },
+        })
+      : null;
+    if (application.organisationId && !existingOrganisation) {
+      throw new NotFoundException("The organisation linked to this application no longer exists.");
     }
-
     let school: { id: string; slug: string; schoolCode: string };
     for (let attempt = 0; ; attempt += 1) {
       const slug = await this.uniqueSlug(baseSlug, attempt);
       const schoolCode = this.createSchoolCode();
-      const organisationSlug = await this.uniqueOrganisationSlug(baseOrganisationSlug, attempt);
+      let organisationSlug: string;
+      if (existingOrganisation) {
+        organisationSlug = existingOrganisation.slug;
+      } else {
+        const baseOrganisationSlug = this.slugify(application.organisationName);
+        if (!baseOrganisationSlug) {
+          throw new BadRequestException("The organisation name cannot be used to create an organisation URL.");
+        }
+        organisationSlug = await this.uniqueOrganisationSlug(baseOrganisationSlug, attempt);
+      }
 
       try {
         school = await this.prisma.$transaction(async (transaction) => {
-          const createdOrganisation = await transaction.organisation.create({
+          const targetOrganisation = existingOrganisation ?? await transaction.organisation.create({
             data: {
               name: application.organisationName,
               slug: organisationSlug,
@@ -605,11 +995,11 @@ export class SchoolApplicationService {
                 },
               },
             },
-            select: { id: true },
+            select: { id: true, slug: true },
           });
           const createdSchool = await transaction.school.create({
             data: {
-              organisationId: createdOrganisation.id,
+              organisationId: targetOrganisation.id,
               name: application.schoolName,
               slug,
               schoolCode,
@@ -664,23 +1054,25 @@ export class SchoolApplicationService {
               reviewedAt: new Date(),
               reviewedByAuthId: actor.id,
               schoolId: createdSchool.id,
-              organisationId: createdOrganisation.id,
+              organisationId: targetOrganisation.id,
             },
           });
           if (reviewed.count !== 1) {
             throw new ConflictException("This application has already been reviewed.");
           }
 
-          await transaction.auditEvent.create({
-            data: {
-              actorAuthId: actor.id,
-              actorEmail: actor.email,
-              action: "organisation.provisioned",
-              entityType: "organisation",
-              entityId: createdOrganisation.id,
-              details: { applicationId: application.id, slug: organisationSlug },
-            },
-          });
+          if (!existingOrganisation) {
+            await transaction.auditEvent.create({
+              data: {
+                actorAuthId: actor.id,
+                actorEmail: actor.email,
+                action: "organisation.provisioned",
+                entityType: "organisation",
+                entityId: targetOrganisation.id,
+                details: { applicationId: application.id, slug: targetOrganisation.slug },
+              },
+            });
+          }
           await transaction.auditEvent.create({
             data: {
               actorAuthId: actor.id,
@@ -808,6 +1200,13 @@ export class SchoolApplicationService {
     });
   }
 
+  async listPlatformOrganisations() {
+    return this.prisma.organisation.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, slug: true },
+    });
+  }
+
   async getPlatformSchoolDetail(schoolId: string) {
     const school = await this.prisma.school.findUnique({
       where: { id: schoolId },
@@ -847,6 +1246,7 @@ export class SchoolApplicationService {
             lastName: true,
             loginMembership: { select: { id: true, status: true, email: true } },
             enrollments: {
+              where: { status: EnrollmentStatus.ACTIVE },
               orderBy: { createdAt: "desc" },
               take: 1,
               select: {
@@ -885,9 +1285,20 @@ export class SchoolApplicationService {
     });
     if (!school) throw new NotFoundException("School not found.");
 
+    const identityHistory = await this.prisma.auditEvent.findMany({
+      where: {
+        entityType: "school",
+        entityId: school.id,
+        action: "school.identity.updated",
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { actorEmail: true, details: true, createdAt: true },
+    });
     const memberships = school.memberships;
     return {
       ...school,
+      identityHistory,
       summary: {
         teachers: memberships.filter((membership) => membership.role === SchoolMembershipRole.TEACHER).length,
         students: school.students.length,
@@ -897,6 +1308,93 @@ export class SchoolApplicationService {
         subjectOfferings: school.subjectOfferings.length,
       },
     };
+  }
+
+  async updatePlatformSchoolIdentity(
+    schoolId: string,
+    actor: AuthenticatedUser,
+    input: UpdatePlatformSchoolIdentityDto,
+  ) {
+    const school = await this.prisma.school.findUnique({
+      where: { id: schoolId },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        organisationId: true,
+        organisation: { select: { id: true, name: true } },
+      },
+    });
+    if (!school) throw new NotFoundException("School not found.");
+    const name = input.name.trim();
+    const reason = input.reason.trim();
+    if (name.length < 2 || reason.length < 8) {
+      throw new BadRequestException("Provide a school name and a reason of at least eight characters.");
+    }
+    const organisation = await this.prisma.organisation.findUnique({
+      where: { id: input.organisationId },
+      select: { id: true, name: true },
+    });
+    if (!organisation) throw new NotFoundException("Destination organisation not found.");
+    if (school.name === name && school.organisationId === organisation.id) {
+      throw new ConflictException("The school name and organisation are unchanged.");
+    }
+
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const locked = await transaction.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "School" WHERE "id" = ${school.id}::uuid FOR UPDATE
+        `;
+        if (!locked.length) throw new NotFoundException("School not found.");
+        const updated = await transaction.school.update({
+          where: { id: school.id },
+          data: { name, organisationId: organisation.id },
+          select: { id: true, name: true, slug: true, organisationId: true },
+        });
+        let revokedGrantCount = 0;
+        if (school.organisationId !== organisation.id) {
+          const grants = await transaction.teacherSchoolAccessGrant.updateMany({
+            where: {
+              revokedAt: null,
+              OR: [
+                { targetSchoolId: school.id },
+                { teacherMembership: { schoolId: school.id } },
+              ],
+            },
+            data: {
+              revokedAt: new Date(),
+              revokedByAuthId: actor.id,
+              revocationReason: "ORGANISATION_CHANGED",
+            },
+          });
+          revokedGrantCount = grants.count;
+        }
+        await transaction.auditEvent.create({
+          data: {
+            actorAuthId: actor.id,
+            actorEmail: actor.email,
+            action: "school.identity.updated",
+            entityType: "school",
+            entityId: school.id,
+            details: {
+              oldName: school.name,
+              newName: name,
+              slug: school.slug,
+              oldOrganisation: school.organisation,
+              newOrganisation: organisation,
+              reason,
+              revokedGrantCount,
+            },
+          },
+        });
+        return { ...updated, organisation, revokedGrantCount };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("A school with this name already exists in the destination organisation.");
+      }
+      throw error;
+    }
   }
 
   async suspendSchool(schoolId: string, actor: AuthenticatedUser) {
@@ -909,6 +1407,20 @@ export class SchoolApplicationService {
         where: { id: school.id },
         data: { status: SchoolStatus.SUSPENDED, discoverable: false },
       });
+      const revokedGrants = await transaction.teacherSchoolAccessGrant.updateMany({
+        where: {
+          revokedAt: null,
+          OR: [
+            { targetSchoolId: school.id },
+            { teacherMembership: { schoolId: school.id } },
+          ],
+        },
+        data: {
+          revokedAt: new Date(),
+          revokedByAuthId: actor.id,
+          revocationReason: "SCHOOL_SUSPENDED",
+        },
+      });
       await transaction.auditEvent.create({
         data: {
           actorAuthId: actor.id,
@@ -916,7 +1428,7 @@ export class SchoolApplicationService {
           action: "school.suspended",
           entityType: "school",
           entityId: school.id,
-          details: { previousStatus: school.status },
+          details: { previousStatus: school.status, revokedGrantCount: revokedGrants.count },
         },
       });
     });
@@ -1095,6 +1607,7 @@ export class SchoolApplicationService {
     const membership = await this.prisma.schoolMembership.findFirst({
       where: {
         schoolId: school.id,
+        status: { not: SchoolMembershipStatus.SUSPENDED },
         roleAssignments: {
           some: {
             role: {
@@ -1152,6 +1665,62 @@ export class SchoolApplicationService {
       }
     }
     if (!membership) {
+      if (role === SchoolMembershipRole.TEACHER) {
+        const grant = await this.prisma.teacherSchoolAccessGrant.findFirst({
+          where: {
+            targetSchoolId: school.id,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+            teacherMembership: {
+              authUserId: user.id,
+              role: SchoolMembershipRole.TEACHER,
+              status: SchoolMembershipStatus.ACTIVE,
+              school: {
+                organisationId: school.organisationId,
+                status: SchoolStatus.ACTIVE,
+                organisation: {
+                  memberships: {
+                    none: {
+                      authUserId: user.id,
+                      status: OrganisationMembershipStatus.SUSPENDED,
+                    },
+                  },
+                },
+              },
+              roleAssignments: {
+                some: {
+                  role: {
+                    code: "TEACHER",
+                    permissions: {
+                      some: { permission: { code: "teaching.workspace.access" } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          select: {
+            expiresAt: true,
+            campuses: { select: { campus: { select: { id: true, name: true } } } },
+          },
+        });
+        if (grant && school.status === SchoolStatus.ACTIVE) {
+          return {
+            allowed: true,
+            role,
+            accessMode: "READ_ONLY",
+            schoolStatus: school.status,
+            membershipStatus: SchoolMembershipStatus.ACTIVE,
+            newlyAccepted: false,
+            activationRequired: false,
+            readOnlyAccess: {
+              expiresAt: grant.expiresAt,
+              campuses: grant.campuses.map(({ campus }) => campus),
+            },
+            school: { name: school.name, slug: school.slug, location: school.location, schoolCode: school.schoolCode },
+          };
+        }
+      }
       throw new ForbiddenException("Your account does not have this role at the selected school.");
     }
 
@@ -1159,7 +1728,10 @@ export class SchoolApplicationService {
       throw new ConflictException("Accept the school invitation before entering this workspace.");
     }
 
-    if (membership.status !== SchoolMembershipStatus.ACTIVE) {
+    const existingAccountAssignment =
+      membership.authUserId === user.id &&
+      membership.status === SchoolMembershipStatus.INVITE_PENDING;
+    if (membership.status !== SchoolMembershipStatus.ACTIVE && !existingAccountAssignment) {
       const invitation = await this.prisma.invitation.findFirst({
         where: { schoolMembershipId: membership.id, status: "SENT" },
         orderBy: { createdAt: "desc" },
@@ -1181,7 +1753,15 @@ export class SchoolApplicationService {
 
     let membershipStatus = membership.status;
     let newlyAccepted = false;
-    if (accept && (membership.authUserId === null || membershipStatus === SchoolMembershipStatus.INVITED)) {
+    if (
+      accept &&
+      (membership.authUserId === null ||
+        membershipStatus === SchoolMembershipStatus.INVITED ||
+        existingAccountAssignment)
+    ) {
+      newlyAccepted =
+        membership.authUserId === null ||
+        membershipStatus === SchoolMembershipStatus.INVITED;
       await this.prisma.$transaction(async (transaction) => {
         const profile = await transaction.profile.upsert({
           where: { authUserId: user.id },
@@ -1206,7 +1786,7 @@ export class SchoolApplicationService {
         }
         if (membership.role === SchoolMembershipRole.PARENT) {
           await transaction.guardianRelationship.updateMany({
-            where: { guardianMembershipId: membership.id },
+            where: { guardianMembershipId: membership.id, status: "PENDING" },
             data: { profileId: profile.id, status: "ACTIVE" },
           });
         }
@@ -1255,7 +1835,6 @@ export class SchoolApplicationService {
         });
       });
       membershipStatus = SchoolMembershipStatus.ACTIVE;
-      newlyAccepted = true;
     }
 
     if (membershipStatus !== SchoolMembershipStatus.ACTIVE) {
@@ -1267,6 +1846,7 @@ export class SchoolApplicationService {
       role,
       schoolStatus: school.status,
       membershipStatus,
+      accessMode: "HOME",
       newlyAccepted,
       activationRequired: school.status === SchoolStatus.ONBOARDING,
       school: {
@@ -1295,7 +1875,8 @@ export class SchoolApplicationService {
     }
     if (
       membership.status !== SchoolMembershipStatus.INVITE_PENDING &&
-      membership.status !== SchoolMembershipStatus.INVITE_FAILED
+      membership.status !== SchoolMembershipStatus.INVITE_FAILED &&
+      membership.status !== SchoolMembershipStatus.INVITED
     ) {
       throw new ConflictException("An administrator invitation is already in progress or has already been sent.");
     }
@@ -1328,7 +1909,7 @@ export class SchoolApplicationService {
         );
       }
       const redirectTo = `${origin}/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin`;
-      const invitedUser = await this.auth.inviteUserByEmail(membership.email, redirectTo);
+      const invitedUser = await this.auth.inviteOrRecoverUserByEmail(membership.email, redirectTo);
       await this.prisma.$transaction([
         this.prisma.schoolMembership.update({
           where: { id: membership.id },

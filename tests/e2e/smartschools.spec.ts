@@ -20,3 +20,14 @@ test("onboarding progress explains the current step", async ({ page }) => {
   await expect(page.getByText("Verify & invite", { exact: false }).first()).toBeVisible();
   await expect(page.getByText("Set up academics", { exact: false }).first()).toBeVisible();
 });
+
+test("organisation workspace gates school details behind sign-in", async ({ page }) => {
+  await page.goto("http://localhost:3003/organisations/northstar-learning-group");
+  await expect(page.getByRole("heading", { name: "Schools in your organisation." })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Sign in to view this organisation." })).toBeVisible();
+
+  const overflow = await page.evaluate(() =>
+    document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(false);
+});

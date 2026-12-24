@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
+import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
@@ -38,6 +39,19 @@ type School = {
   organisation: { id: string; name: string; slug: string };
   campuses: { id: string; name: string; address: string | null; isMainSite: boolean }[];
 };
+
+type Organisation = { id: string; name: string; slug: string };
+
+type PlatformOperator = {
+  id: string;
+  email: string;
+  role: "SUPER_ADMIN" | "OPERATOR";
+  status: "INVITED" | "ACTIVE" | "REVOKED";
+  invitedAt: string | null;
+  acceptedAt: string | null;
+};
+
+type CurrentPlatformOperator = Pick<PlatformOperator, "id" | "email" | "role" | "status">;
 
 type SchoolStatusFilter = "ALL" | School["status"];
 
@@ -102,10 +116,36 @@ type SchoolDetail = Omit<School, "memberships"> & {
     classArms: number;
     subjectOfferings: number;
   };
+  identityHistory: {
+    actorEmail: string | null;
+    createdAt: string;
+    details: {
+      oldName?: string;
+      newName?: string;
+      oldOrganisation?: { name: string };
+      newOrganisation?: { name: string };
+      reason?: string;
+      revokedGrantCount?: number;
+    } | null;
+  }[];
 };
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-NG", { dateStyle: "medium" }).format(new Date(value));
+}
+
+function getOnboardingGuidance(school: Pick<School, "status" | "memberships">) {
+  if (school.status !== "ONBOARDING") return "";
+  const administratorStatus = school.memberships[0]?.status;
+  if (administratorStatus === "INVITED") return "Invite sent · waiting for administrator to accept";
+  if (administratorStatus === "INVITE_PENDING") return "Invite queued · waiting for administrator";
+  if (administratorStatus === "INVITE_FAILED") {
+    return "Provisioned · administrator invite needs to be resent";
+  }
+  if (administratorStatus === "ACTIVE") {
+    return "Administrator accepted · setup in progress";
+  }
+  return "Provisioned · administrator not assigned";
 }
 
 export default function PlatformConsolePage() {
@@ -114,10 +154,20 @@ export default function PlatformConsolePage() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [applicationDetail, setApplicationDetail] = useState<Application | null>(null);
   const [schools, setSchools] = useState<School[]>([]);
+  const [organisations, setOrganisations] = useState<Organisation[]>([]);
+  const [operator, setOperator] = useState<CurrentPlatformOperator | null>(null);
+  const [operators, setOperators] = useState<PlatformOperator[]>([]);
+  const [operatorRoleDrafts, setOperatorRoleDrafts] = useState<Record<string, PlatformOperator["role"]>>({});
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<PlatformOperator["role"]>("OPERATOR");
   const [schoolSearch, setSchoolSearch] = useState("");
   const [schoolStatusFilter, setSchoolStatusFilter] = useState<SchoolStatusFilter>("ALL");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [authScreen, setAuthScreen] = useState<"sign-in" | "forgot-password" | "set-password">("sign-in");
+  const [newPassword, setNewPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [operatorInviteSetup, setOperatorInviteSetup] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState("");
@@ -127,9 +177,19 @@ export default function PlatformConsolePage() {
   const [activeSection, setActiveSection] = useState("overview");
   const [schoolDetail, setSchoolDetail] = useState<SchoolDetail | null>(null);
   const [schoolDetailLoading, setSchoolDetailLoading] = useState(false);
+  const [schoolName, setSchoolName] = useState("");
+  const [schoolOrganisationId, setSchoolOrganisationId] = useState("");
+  const [schoolChangeReason, setSchoolChangeReason] = useState("");
 
   useEffect(() => {
     if (!supabase) return;
+
+    const callbackParams = new URLSearchParams(
+      `${window.location.search.slice(1)}&${window.location.hash.replace(/^#/, "")}`,
+    );
+    const inviteCallback =
+      callbackParams.get("type") === "invite" ||
+      callbackParams.get("operator_invite") === "1";
 
     let active = true;
     let settled = false;
@@ -145,20 +205,36 @@ export default function PlatformConsolePage() {
       window.clearTimeout(timeout);
       if (sessionError) setError(sessionError.message);
       setSession(data.session);
+      if (inviteCallback) {
+        setAuthScreen("set-password");
+        setOperatorInviteSetup(true);
+      } else if (callbackParams.get("type") === "recovery") {
+        setAuthScreen("set-password");
+      }
       setAuthLoading(false);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       setAccountMenuOpen(false);
       setError("");
       setNotice("");
       setLoading(Boolean(nextSession));
+      if (event === "PASSWORD_RECOVERY") {
+        setAuthScreen("set-password");
+        setOperatorInviteSetup(inviteCallback);
+      } else if (event === "SIGNED_IN" && inviteCallback) {
+        setAuthScreen("set-password");
+        setOperatorInviteSetup(true);
+      }
       if (!nextSession) {
         setApplications([]);
         setSchools([]);
+        setOrganisations([]);
+        setOperator(null);
+        setOperators([]);
       }
     });
 
@@ -172,7 +248,7 @@ export default function PlatformConsolePage() {
   useEffect(() => {
     const syncSection = () => {
       const section = window.location.hash.slice(1);
-      setActiveSection(["overview", "schools", "onboarding"].includes(section) ? section : "overview");
+      setActiveSection(["overview", "schools", "onboarding", "operators"].includes(section) ? section : "overview");
     };
     syncSection();
     window.addEventListener("hashchange", syncSection);
@@ -180,26 +256,62 @@ export default function PlatformConsolePage() {
   }, []);
 
   const fetchDashboard = useCallback(async (accessToken: string) => {
-    const [nextApplications, nextSchools] = await Promise.all([
+    const nextOperator = await apiRequest<CurrentPlatformOperator>("/platform/operators/me", accessToken, {
+      cache: "no-store",
+    });
+    if (nextOperator.status !== "ACTIVE") {
+      return {
+        applications: [] as Application[],
+        schools: [] as School[],
+        organisations: [] as Organisation[],
+        operator: nextOperator,
+        operators: [] as PlatformOperator[],
+      };
+    }
+
+    const [nextApplications, nextSchools, nextOrganisations] = await Promise.all([
       apiRequest<Application[]>("/platform/school-applications", accessToken, {
         cache: "no-store",
       }),
       apiRequest<School[]>("/platform/schools", accessToken, {
         cache: "no-store",
       }),
+      apiRequest<Organisation[]>("/platform/organisations", accessToken, {
+        cache: "no-store",
+      }),
     ]);
-    return { applications: nextApplications, schools: nextSchools };
+    const nextOperators = nextOperator.role === "SUPER_ADMIN"
+      ? await apiRequest<PlatformOperator[]>("/platform/operators", accessToken, { cache: "no-store" })
+      : [];
+    return {
+      applications: nextApplications,
+      schools: nextSchools,
+      organisations: nextOrganisations,
+      operator: nextOperator,
+      operators: nextOperators,
+    };
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || operatorInviteSetup) return;
 
     let active = true;
     void fetchDashboard(session.access_token)
-      .then(({ applications: nextApplications, schools: nextSchools }) => {
+      .then(({ applications: nextApplications, schools: nextSchools, organisations: nextOrganisations, operator: nextOperator, operators: nextOperators }) => {
         if (!active) return;
         setApplications(nextApplications);
         setSchools(nextSchools);
+        setOrganisations(nextOrganisations);
+        setOperator(nextOperator);
+        setOperators(nextOperators);
+        setOperatorRoleDrafts(Object.fromEntries(nextOperators.map((entry) => [entry.id, entry.role])));
+        setNotice(
+          nextOperator.status === "INVITED"
+            ? "This operator invitation still needs to be accepted. Open the account setup link sent to your email."
+            : nextOperator.status === "REVOKED"
+              ? "Platform access for this account has been revoked."
+              : "",
+        );
         setError("");
       })
       .catch((requestError: unknown) => {
@@ -214,16 +326,27 @@ export default function PlatformConsolePage() {
     return () => {
       active = false;
     };
-  }, [fetchDashboard, session]);
+  }, [fetchDashboard, operatorInviteSetup, session]);
 
   const loadDashboard = useCallback(async (accessToken: string) => {
     setLoading(true);
     setError("");
     try {
-      const { applications: nextApplications, schools: nextSchools } =
+      const { applications: nextApplications, schools: nextSchools, organisations: nextOrganisations, operator: nextOperator, operators: nextOperators } =
         await fetchDashboard(accessToken);
       setApplications(nextApplications);
       setSchools(nextSchools);
+      setOrganisations(nextOrganisations);
+      setOperator(nextOperator);
+      setOperators(nextOperators);
+      setOperatorRoleDrafts(Object.fromEntries(nextOperators.map((entry) => [entry.id, entry.role])));
+      setNotice(
+        nextOperator.status === "INVITED"
+          ? "This operator invitation still needs to be accepted. Open the account setup link sent to your email."
+          : nextOperator.status === "REVOKED"
+            ? "Platform access for this account has been revoked."
+            : "",
+      );
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load platform records.");
     } finally {
@@ -247,6 +370,62 @@ export default function PlatformConsolePage() {
     }
   }
 
+  async function handlePasswordRecoveryRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+
+    setBusyId("password-recovery");
+    setError("");
+    setNotice("");
+    try {
+      const { error: recoveryError } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/`,
+      });
+      if (recoveryError) throw recoveryError;
+      setNotice("If an account exists for this address, a password recovery link was sent.");
+    } catch (recoveryError) {
+      setError(recoveryError instanceof Error ? recoveryError.message : "Could not request a password recovery link.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function handlePasswordUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    if (newPassword !== passwordConfirmation) {
+      setError("The passwords do not match.");
+      return;
+    }
+
+    setBusyId("password-update");
+    setError("");
+    setNotice("");
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
+      if (updateError) throw updateError;
+
+      if (operatorInviteSetup) {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!sessionData.session) throw new Error("Your invitation session expired. Request a new operator invitation.");
+        await apiRequest("/platform/operators/accept", sessionData.session.access_token, { method: "POST" });
+      }
+
+      setPassword("");
+      setNewPassword("");
+      setPasswordConfirmation("");
+      setOperatorInviteSetup(false);
+      setAuthScreen("sign-in");
+      setNotice("Your password has been updated.");
+      window.history.replaceState({}, "", window.location.pathname);
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : "Could not update your password.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   async function handleSignOut() {
     if (!supabase) return;
     try {
@@ -254,6 +433,73 @@ export default function PlatformConsolePage() {
       if (signOutError) setError(signOutError.message);
     } catch (signOutError) {
       setError(signOutError instanceof Error ? signOutError.message : "Could not sign out.");
+    }
+  }
+
+  async function inviteOperator(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusyId("invite-operator");
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<PlatformOperator>(
+        "/platform/operators/invitations",
+        session.access_token,
+        {
+          method: "POST",
+          body: JSON.stringify({ email: inviteEmail, role: inviteRole }),
+        },
+      );
+      setInviteEmail("");
+      setNotice(`An account setup link was sent to ${result.email}.`);
+      await loadDashboard(session.access_token);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not invite this platform operator.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function updateOperatorRole(event: FormEvent<HTMLFormElement>, entry: PlatformOperator) {
+    event.preventDefault();
+    if (!session) return;
+    const role = operatorRoleDrafts[entry.id] ?? entry.role;
+    setBusyId(`operator-role-${entry.id}`);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(
+        `/platform/operators/${entry.id}/role`,
+        session.access_token,
+        { method: "PATCH", body: JSON.stringify({ role }) },
+      );
+      setNotice(`${entry.email} now has the ${role === "SUPER_ADMIN" ? "Super-admin" : "Operator"} role.`);
+      await loadDashboard(session.access_token);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not change this operator's role.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function revokeOperator(entry: PlatformOperator) {
+    if (!session || !window.confirm(`Revoke platform access for ${entry.email}?`)) return;
+    setBusyId(`operator-revoke-${entry.id}`);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(
+        `/platform/operators/${entry.id}/revoke`,
+        session.access_token,
+        { method: "POST" },
+      );
+      setNotice(`Platform access for ${entry.email} was revoked.`);
+      await loadDashboard(session.access_token);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not revoke this operator.");
+    } finally {
+      setBusyId("");
     }
   }
 
@@ -352,10 +598,53 @@ export default function PlatformConsolePage() {
     try {
       const detail = await apiRequest<SchoolDetail>(`/platform/schools/${school.id}`, session.access_token, { cache: "no-store" });
       setSchoolDetail(detail);
+      setSchoolName(detail.name);
+      setSchoolOrganisationId(detail.organisation.id);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not open this school.");
     } finally {
       setSchoolDetailLoading(false);
+    }
+  }
+
+  async function updateSchoolIdentity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !schoolDetail) return;
+    setBusyId(schoolDetail.id);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{ revokedGrantCount: number }>(
+        `/platform/schools/${schoolDetail.id}/identity`,
+        session.access_token,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            name: schoolName,
+            organisationId: schoolOrganisationId,
+            reason: schoolChangeReason,
+          }),
+        },
+      );
+      setSchoolChangeReason("");
+      setNotice(
+        result.revokedGrantCount
+          ? `School identity updated. ${result.revokedGrantCount} cross-school access grant(s) were revoked.`
+          : "School identity updated. The school ID and URL remain unchanged.",
+      );
+      await loadDashboard(session.access_token);
+      const updatedDetail = await apiRequest<SchoolDetail>(
+        `/platform/schools/${schoolDetail.id}`,
+        session.access_token,
+        { cache: "no-store" },
+      );
+      setSchoolDetail(updatedDetail);
+      setSchoolName(updatedDetail.name);
+      setSchoolOrganisationId(updatedDetail.organisation.id);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not update this school.");
+    } finally {
+      setBusyId("");
     }
   }
 
@@ -437,6 +726,9 @@ export default function PlatformConsolePage() {
               <a className={activeSection === "overview" ? "console-nav-active" : ""} href="#overview" onClick={() => setActiveSection("overview")}><span>◫</span> Overview</a>
               <a className={activeSection === "schools" ? "console-nav-active" : ""} href="#schools" onClick={() => setActiveSection("schools")}><span>⌂</span> Schools <b>{schools.length}</b></a>
               <a className={activeSection === "onboarding" ? "console-nav-active" : ""} href="#onboarding" onClick={() => setActiveSection("onboarding")}><span>↗</span> Onboarding <b>{applications.length}</b></a>
+              {operator?.status === "ACTIVE" && operator.role === "SUPER_ADMIN" ? (
+                <a className={activeSection === "operators" ? "console-nav-active" : ""} href="#operators" onClick={() => setActiveSection("operators")}><span>♙</span> Operators <b>{operators.length}</b></a>
+              ) : null}
             </nav>
             <div className="console-sidebar-context">
               <div className="console-sidebar-context-heading">
@@ -459,11 +751,11 @@ export default function PlatformConsolePage() {
               </span>
               <span>
                 <strong>{session.user.email}</strong>
-                <small>Authenticated operator</small>
+                <small>{operator?.role === "SUPER_ADMIN" ? "Super-admin" : "Platform operator"}</small>
               </span>
             </div>
           ) : (
-            <Link className="console-back-link" href="http://localhost:3000">← Back to SmartSchools</Link>
+            <Link className="console-back-link" href="http://localhost:3003">← Back to SmartSchools</Link>
           )}
         </div>
       </aside>
@@ -488,7 +780,7 @@ export default function PlatformConsolePage() {
                 {accountMenuOpen ? (
                   <div className="console-account-menu" role="menu">
                     <div className="console-account-summary">
-                      <strong>Platform operator</strong>
+                      <strong>{operator?.role === "SUPER_ADMIN" ? "Super-admin" : "Platform operator"}</strong>
                       <span>{session.user.email}</span>
                     </div>
                     <button onClick={() => void handleSignOut()} role="menuitem" type="button">
@@ -517,6 +809,58 @@ export default function PlatformConsolePage() {
             </div>
           ) : authLoading ? (
             <LoadingScreen title="Checking secure session" message="Verifying your platform operator access…" compact />
+          ) : authScreen === "set-password" ? (
+            <div className="console-auth-layout">
+              <section className="console-auth-intro">
+                <span className="console-eyebrow">SECURE YOUR ACCOUNT</span>
+                <h2>{operatorInviteSetup ? "Activate your operator account" : "Choose a new password"}</h2>
+                <p>{operatorInviteSetup ? "Set a private password to finish accepting your platform operator invitation." : "Choose a new password for your platform operator account."}</p>
+              </section>
+              <section className="console-panel console-auth-panel">
+                {session ? (
+                  <>
+                    <span className="console-eyebrow">{session.user.email}</span>
+                    <h2>Set a new password</h2>
+                    <form className="console-auth-form" onSubmit={(event) => void handlePasswordUpdate(event)}>
+                      <label>New password<input autoComplete="new-password" minLength={8} onChange={(event) => setNewPassword(event.target.value)} required type="password" value={newPassword} /></label>
+                      <label>Confirm new password<input autoComplete="new-password" minLength={8} onChange={(event) => setPasswordConfirmation(event.target.value)} required type="password" value={passwordConfirmation} /></label>
+                      {error ? <p className="console-error" role="alert">{error}</p> : null}
+                      <button className="console-primary-action" disabled={busyId === "password-update"} type="submit">
+                        {busyId === "password-update" ? "Saving…" : "Save new password"}
+                      </button>
+                    </form>
+                  </>
+                ) : (
+                  <>
+                    <h2>Recovery link not ready</h2>
+                    <p className="console-empty">The recovery session could not be verified. Request a new link and open it in this browser.</p>
+                    <button className="console-primary-action" onClick={() => setAuthScreen("forgot-password")} type="button">Request another link</button>
+                    {error ? <p className="console-error" role="alert">{error}</p> : null}
+                  </>
+                )}
+              </section>
+            </div>
+          ) : authScreen === "forgot-password" ? (
+            <div className="console-auth-layout">
+              <section className="console-auth-intro">
+                <span className="console-eyebrow">ACCOUNT RECOVERY</span>
+                <h2>Reset your password</h2>
+                <p>We’ll send a one-time recovery link to the address on your operator account.</p>
+              </section>
+              <section className="console-panel console-auth-panel">
+                <span className="console-eyebrow">PLATFORM OPERATOR</span>
+                <h2>Forgot password?</h2>
+                <form className="console-auth-form" onSubmit={(event) => void handlePasswordRecoveryRequest(event)}>
+                  <label>Email address<input autoComplete="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} /></label>
+                  {error ? <p className="console-error" role="alert">{error}</p> : null}
+                  {notice ? <p className="console-auth-message" role="status">{notice}</p> : null}
+                  <button className="console-primary-action" disabled={busyId === "password-recovery"} type="submit">
+                    {busyId === "password-recovery" ? "Sending…" : "Send recovery link"}
+                  </button>
+                </form>
+                <button className="console-text-button" onClick={() => { setError(""); setNotice(""); setAuthScreen("sign-in"); }} type="button">Back to sign in</button>
+              </section>
+            </div>
           ) : !session ? (
             <div className="console-auth-layout">
               <section className="console-auth-intro">
@@ -532,10 +876,12 @@ export default function PlatformConsolePage() {
                   <label>Email address<input autoComplete="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} /></label>
                   <label>Password<input autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
                   {error ? <p className="console-error" role="alert">{error}</p> : null}
+                  {notice ? <p className="console-auth-message" role="status">{notice}</p> : null}
                   <button className="console-primary-action" disabled={busyId === "sign-in"} type="submit">
                     {busyId === "sign-in" ? "Signing in…" : "Sign in securely"}
                   </button>
                 </form>
+                <button className="console-text-button" onClick={() => { setError(""); setNotice(""); setAuthScreen("forgot-password"); }} type="button">Forgot password?</button>
               </section>
             </div>
           ) : (
@@ -570,11 +916,17 @@ export default function PlatformConsolePage() {
               </section>
 
               <div className="console-content-grid">
-                <section className="console-panel console-schools" id="onboarding">
-                  <div className="console-panel-heading">
-                    <div><span className="console-eyebrow">APPLICATION REVIEW</span><h2>School applications</h2></div>
-                    <span className="console-panel-count">{applications.length} pending</span>
-                  </div>
+                <CollapsibleSection
+                  className="console-panel console-schools"
+                  heading={
+                    <div className="console-panel-heading">
+                      <div><span className="console-eyebrow">APPLICATION REVIEW</span><h2>School applications</h2></div>
+                      <span className="console-panel-count">{applications.length} pending</span>
+                    </div>
+                  }
+                  id="onboarding"
+                  label="school applications"
+                >
                   {loading ? <p className="console-empty">Loading applications…</p> : applications.length ? (
                     <div className="console-table-wrap console-application-table-wrap">
                       <table className="console-application-table">
@@ -649,13 +1001,19 @@ export default function PlatformConsolePage() {
                     </article>
                   ) : null}
                   <p className="console-sample-caption">Approval provisions an organisation, its first school and campus, then invites the school administrator.</p>
-                </section>
+                </CollapsibleSection>
 
-                <section className="console-panel console-schools" id="schools">
-                  <div className="console-panel-heading">
-                    <div><span className="console-eyebrow">TENANT CONTROL</span><h2>Schools</h2></div>
-                    <span className="console-panel-count">{schools.length} total</span>
-                  </div>
+                <CollapsibleSection
+                  className="console-panel console-schools"
+                  heading={
+                    <div className="console-panel-heading">
+                      <div><span className="console-eyebrow">TENANT CONTROL</span><h2>Schools</h2></div>
+                      <span className="console-panel-count">{schools.length} total</span>
+                    </div>
+                  }
+                  id="schools"
+                  label="schools"
+                >
                   <div className="console-directory-controls">
                     <label className="console-search">
                       <span aria-hidden="true">⌕</span>
@@ -696,7 +1054,10 @@ export default function PlatformConsolePage() {
                                     <span><strong>{school.name}</strong><small>{school.organisation.name} · {school.campuses.length} campus{school.campuses.length === 1 ? "" : "es"} · {school.location ?? school.slug} · {school.schoolCode}</small></span>
                                   </div>
                                 </td>
-                                <td><span className={`console-status status-${school.status.toLowerCase()}`}><i />{school.status}</span></td>
+                                <td>
+                                  <span className={`console-status status-${school.status.toLowerCase()}`}><i />{school.status}</span>
+                                  {school.status === "ONBOARDING" ? <small className="console-onboarding-guidance">{getOnboardingGuidance(school)}</small> : null}
+                                </td>
                                 <td>
                                   <div className="console-admin-details">
                                     <strong>{administrator?.email ?? "Not assigned"}</strong>
@@ -706,8 +1067,8 @@ export default function PlatformConsolePage() {
                                 <td>
                                   <div className="console-row-actions">
                                     <button onClick={() => void openSchool(school)} type="button">View school</button>
-                                    {administrator?.status === "INVITE_FAILED" || administrator?.status === "INVITE_PENDING" ? (
-                                      <button disabled={busyId === school.id} onClick={() => void retryInvitation(school)} type="button">Send / retry invite</button>
+                                    {administrator && ["INVITE_FAILED", "INVITE_PENDING", "INVITED"].includes(administrator.status) ? (
+                                      <button disabled={busyId === school.id} onClick={() => void retryInvitation(school)} type="button">Resend administrator invite</button>
                                     ) : null}
                                     {school.status === "ONBOARDING" && administrator?.status === "ACTIVE" ? (
                                       <button disabled={busyId === school.id} onClick={() => void activateSchool(school)} type="button">Activate</button>
@@ -763,8 +1124,11 @@ export default function PlatformConsolePage() {
                       </div>
 
                       <div className="console-school-detail-grid">
-                        <section>
-                          <div className="console-panel-heading"><div><span className="console-eyebrow">PEOPLE</span><h3>People</h3></div></div>
+                        <CollapsibleSection
+                          className="console-school-detail-subsection"
+                          heading={<div className="console-panel-heading"><div><span className="console-eyebrow">PEOPLE</span><h3>People</h3></div></div>}
+                          label="school people"
+                        >
                           <div className="console-person-list">
                             {schoolDetail.memberships.filter((membership) => membership.role !== "STUDENT").map((membership) => (
                               <div className="console-person-row" key={membership.id}>
@@ -785,25 +1149,75 @@ export default function PlatformConsolePage() {
                             ))}
                             {!schoolDetail.memberships.length && !schoolDetail.students.length ? <p className="console-empty">No people have been added yet.</p> : null}
                           </div>
-                        </section>
+                        </CollapsibleSection>
 
-                        <section>
-                          <div className="console-panel-heading"><div><span className="console-eyebrow">ACADEMICS</span><h3>School structure</h3></div></div>
+                        <CollapsibleSection
+                          className="console-school-detail-subsection"
+                          heading={<div className="console-panel-heading"><div><span className="console-eyebrow">ACADEMICS</span><h3>School structure</h3></div></div>}
+                          label="school structure"
+                        >
                           <dl className="console-school-detail-list">
                             <div><dt>Campuses</dt><dd>{schoolDetail.campuses.map((campus) => campus.name).join(", ") || "None"}</dd></div>
                             <div><dt>Academic years</dt><dd>{schoolDetail.academicYears.map((year) => year.name).join(", ") || "None"}</dd></div>
                             <div><dt>Class arms</dt><dd>{schoolDetail.classArms.map((arm) => `${arm.grade.name} ${arm.name}`).join(", ") || "None"}</dd></div>
                             <div><dt>Subjects</dt><dd>{schoolDetail.subjects.map((subject) => subject.name).join(", ") || "None"}</dd></div>
                           </dl>
-                        </section>
+                        </CollapsibleSection>
                       </div>
 
+                      <CollapsibleSection
+                        className="console-school-identity-panel"
+                        heading={<div className="console-panel-heading"><div><span className="console-eyebrow">IDENTITY & ORGANISATION</span><h3>Rename or move this school</h3></div></div>}
+                        label="school identity and organisation"
+                      >
+                        <form className="console-school-identity-form" onSubmit={(event) => void updateSchoolIdentity(event)}>
+                        <label>School name
+                          <input maxLength={160} minLength={2} onChange={(event) => setSchoolName(event.target.value)} required value={schoolName} />
+                        </label>
+                        <label>Organisation
+                          <select onChange={(event) => setSchoolOrganisationId(event.target.value)} required value={schoolOrganisationId}>
+                            {organisations.map((organisation) => <option key={organisation.id} value={organisation.id}>{organisation.name}</option>)}
+                          </select>
+                        </label>
+                        <label>Reason for change
+                          <textarea maxLength={500} minLength={8} onChange={(event) => setSchoolChangeReason(event.target.value)} required rows={3} value={schoolChangeReason} />
+                        </label>
+                        <p>School ID and URL remain stable. Moving the school revokes all cross-school grants involving it; current in-school records and relationships are retained.</p>
+                        <button disabled={busyId === schoolDetail.id || !organisations.length} type="submit">
+                          {busyId === schoolDetail.id ? "Saving…" : "Save school identity"}
+                        </button>
+                        </form>
+                      </CollapsibleSection>
+
+                      {schoolDetail.identityHistory.length ? (
+                        <CollapsibleSection
+                          className="console-identity-history"
+                          heading={<div className="console-panel-heading"><div><span className="console-eyebrow">AUDIT HISTORY</span><h3>Previous identity changes</h3></div></div>}
+                          label="previous school identity changes"
+                        >
+                          {schoolDetail.identityHistory.map((entry, index) => (
+                            <article key={`${entry.createdAt}-${index}`}>
+                              <strong>{entry.details?.oldName} → {entry.details?.newName}</strong>
+                              <span>{entry.details?.oldOrganisation?.name} → {entry.details?.newOrganisation?.name}</span>
+                              <small>{entry.details?.reason} · {formatDate(entry.createdAt)} · {entry.actorEmail ?? "Platform operator"}</small>
+                            </article>
+                          ))}
+                        </CollapsibleSection>
+                      ) : null}
+
                       <div className="console-school-detail-actions">
-                        {schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status !== "ACTIVE" ? (
-                          <button disabled={busyId === schoolDetail.id} onClick={() => void retryInvitation(schoolDetail)} type="button">Send / retry administrator invite</button>
+                        {schoolDetail.memberships.some((membership) =>
+                          membership.role === "SCHOOL_ADMIN" && ["INVITE_FAILED", "INVITE_PENDING", "INVITED"].includes(membership.status),
+                        ) ? (
+                          <button disabled={busyId === schoolDetail.id} onClick={() => void retryInvitation(schoolDetail)} type="button">Resend administrator invite</button>
                         ) : null}
-                        {schoolDetail.status === "ONBOARDING" ? (
+                        {schoolDetail.status === "ONBOARDING" && schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status === "ACTIVE" ? (
                           <button disabled={busyId === schoolDetail.id} onClick={() => void activateSchool(schoolDetail)} type="button">Activate school</button>
+                        ) : null}
+                        {schoolDetail.status === "ONBOARDING" && schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status !== "ACTIVE" ? (
+                          <p className="console-onboarding-guidance">
+                            This school has already been provisioned; it is not awaiting application approval. {schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status === "INVITED" ? "The administrator invitation has been sent; activation becomes available after it is accepted." : "Send or retry the administrator invitation, then activate the school after the administrator accepts and completes setup."}
+                          </p>
                         ) : null}
                         {schoolDetail.status === "ACTIVE" ? (
                           <button className="console-danger-action" disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "suspend")} type="button">Suspend school</button>
@@ -816,8 +1230,84 @@ export default function PlatformConsolePage() {
                     </article>
                   ) : null}
                   <p className="console-sample-caption">Only active, discoverable schools appear in the public directory.</p>
-                </section>
+                </CollapsibleSection>
               </div>
+              {operator?.status === "ACTIVE" && operator.role === "SUPER_ADMIN" ? (
+                <CollapsibleSection
+                  className="console-panel console-operators"
+                  heading={
+                    <div className="console-panel-heading">
+                      <div><span className="console-eyebrow">ACCESS CONTROL</span><h2>Platform operators</h2></div>
+                      <span className="console-panel-count">{operators.length} accounts</span>
+                    </div>
+                  }
+                  id="operators"
+                  label="platform operators"
+                >
+                  <p className="console-operator-guidance">Each operator uses their own account. Super-admins can manage operators; operators retain current school-management access.</p>
+                  <form className="console-operator-invite" onSubmit={(event) => void inviteOperator(event)}>
+                    <label>Email address<input autoComplete="email" onChange={(event) => setInviteEmail(event.target.value)} required type="email" value={inviteEmail} /></label>
+                    <label>Role<select onChange={(event) => setInviteRole(event.target.value === "SUPER_ADMIN" ? "SUPER_ADMIN" : "OPERATOR")} value={inviteRole}>
+                      <option value="OPERATOR">Operator</option>
+                      <option value="SUPER_ADMIN">Super-admin</option>
+                    </select></label>
+                    <button className="console-primary-action" disabled={busyId === "invite-operator"} type="submit">
+                      {busyId === "invite-operator" ? "Sending…" : "Invite operator"}
+                    </button>
+                  </form>
+                  <div className="console-operator-list">
+                    {operators.map((entry) => {
+                      const isCurrentOperator = entry.id === operator.id;
+                      return (
+                        <article className="console-operator-row" key={entry.id}>
+                          <div className="console-operator-identity">
+                            <strong>{entry.email}</strong>
+                            <span className={`console-status status-${entry.status.toLowerCase()}`}><i />{entry.status}</span>
+                          </div>
+                          <form className="console-operator-role" onSubmit={(event) => void updateOperatorRole(event, entry)}>
+                            <label>
+                              <span className="sr-only">Role for {entry.email}</span>
+                              <select
+                                disabled={isCurrentOperator || entry.status === "REVOKED"}
+                                onChange={(event) => setOperatorRoleDrafts((drafts) => ({
+                                  ...drafts,
+                                  [entry.id]: event.target.value === "SUPER_ADMIN" ? "SUPER_ADMIN" : "OPERATOR",
+                                }))}
+                                value={operatorRoleDrafts[entry.id] ?? entry.role}
+                              >
+                                <option value="OPERATOR">Operator</option>
+                                <option value="SUPER_ADMIN">Super-admin</option>
+                              </select>
+                            </label>
+                            <button disabled={isCurrentOperator || entry.status === "REVOKED" || busyId === `operator-role-${entry.id}`} type="submit">Save role</button>
+                          </form>
+                          {entry.status === "REVOKED" ? (
+                            <button
+                              className="console-operator-action"
+                              disabled={busyId === "invite-operator"}
+                              onClick={() => {
+                                setInviteEmail(entry.email);
+                                setInviteRole(entry.role);
+                                document.getElementById("operators")?.scrollIntoView({ behavior: "smooth" });
+                              }}
+                              type="button"
+                            >Reinvite</button>
+                          ) : (
+                            <button
+                              className="console-operator-action console-danger-action"
+                              disabled={isCurrentOperator || busyId === `operator-revoke-${entry.id}`}
+                              onClick={() => void revokeOperator(entry)}
+                              title={isCurrentOperator ? "You cannot revoke your own account." : undefined}
+                              type="button"
+                            >Revoke</button>
+                          )}
+                        </article>
+                      );
+                    })}
+                    {!operators.length ? <p className="console-empty">No platform operator accounts found.</p> : null}
+                  </div>
+                </CollapsibleSection>
+              ) : null}
             </>
           )}
         </div>

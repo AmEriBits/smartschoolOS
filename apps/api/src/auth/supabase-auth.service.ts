@@ -41,6 +41,39 @@ export class SupabaseAuthService {
     return data.user;
   }
 
+  async inviteOrRecoverUserByEmail(email: string, redirectTo: string): Promise<User> {
+    const existingUser = await this.findExistingUserByEmail(email);
+    if (existingUser) {
+      await this.sendPasswordRecoveryLink(email, redirectTo, "account recovery link");
+      return existingUser;
+    }
+
+    const { data, error } = await this.createAdminClient().auth.admin.inviteUserByEmail(email, { redirectTo });
+    if (error || !data.user) {
+      throw new ServiceUnavailableException(
+        `Supabase could not invite the school administrator${error?.message ? `: ${error.message}` : "."}`,
+      );
+    }
+
+    return data.user;
+  }
+
+  async invitePlatformOperatorByEmail(email: string, redirectTo: string): Promise<User> {
+    const existingUser = await this.findExistingUserByEmail(email);
+    if (existingUser) {
+      await this.sendPasswordRecoveryLink(email, redirectTo, "operator account recovery link");
+      return existingUser;
+    }
+
+    const { data, error } = await this.createAdminClient().auth.admin.inviteUserByEmail(email, { redirectTo });
+    if (error || !data.user) {
+      throw new ServiceUnavailableException(
+        `Supabase could not invite the platform operator${error?.message ? `: ${error.message}` : "."}`,
+      );
+    }
+    return data.user;
+  }
+
   async createUserWithPassword(email: string, password: string): Promise<User> {
     const client = createClient(
       this.requiredConfig("SUPABASE_URL"),
@@ -120,6 +153,42 @@ export class SupabaseAuthService {
     }
 
     return value;
+  }
+
+  private createAdminClient() {
+    return createClient(
+      this.requiredConfig("SUPABASE_URL"),
+      this.requiredConfig("SUPABASE_SERVICE_ROLE_KEY"),
+      { auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false } },
+    );
+  }
+
+  private async findExistingUserByEmail(email: string): Promise<User | undefined> {
+    const perPage = 1000;
+    const adminClient = this.createAdminClient();
+
+    for (let page = 1; ; page += 1) {
+      const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+      if (error) {
+        throw new ServiceUnavailableException("Supabase could not check for an existing account.");
+      }
+
+      const existingUser = data.users.find((user) => user.email?.toLowerCase() === email.toLowerCase());
+      if (existingUser) return existingUser;
+      if (data.users.length < perPage) return undefined;
+    }
+  }
+
+  private async sendPasswordRecoveryLink(email: string, redirectTo: string, context: string): Promise<void> {
+    const client = createClient(
+      this.requiredConfig("SUPABASE_URL"),
+      this.requiredPublishableKey(),
+      { auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false } },
+    );
+    const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) {
+      throw new ServiceUnavailableException(`Supabase could not send the ${context}: ${error.message}`);
+    }
   }
 
   private toAuthenticatedUser(user: User): AuthenticatedUser {

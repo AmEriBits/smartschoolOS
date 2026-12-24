@@ -15,8 +15,19 @@ const prisma = new PrismaClient();
 try {
   await prisma.platformOperator.upsert({
     where: { authUserId },
-    update: { email, active: true },
-    create: { authUserId, email, active: true },
+    update: {
+      email,
+      role: "SUPER_ADMIN",
+      status: "ACTIVE",
+      acceptedAt: new Date(),
+    },
+    create: {
+      authUserId,
+      email,
+      role: "SUPER_ADMIN",
+      status: "ACTIVE",
+      acceptedAt: new Date(),
+    },
   });
   console.info(`Authorized platform operator ${email}.`);
 } finally {

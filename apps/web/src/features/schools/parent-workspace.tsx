@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type Child = {
+  school: { id: string; name: string; slug: string };
   relationshipId: string;
   relationship: string;
   permissions: Record<string, boolean>;
@@ -24,7 +26,7 @@ type Child = {
   };
 };
 
-type ParentData = { school: { name: string; slug: string }; children: Child[] };
+type ParentData = { children: Child[] };
 
 export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
@@ -35,7 +37,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
   const load = useCallback(async (token: string) => {
     try {
-      const result = await apiRequest<ParentData>(`/schools/${encodeURIComponent(schoolSlug)}/parent/workspace`, {
+      const result = await apiRequest<ParentData>("/parent/workspace", {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
@@ -45,7 +47,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setData(null);
       setError(requestError instanceof Error ? requestError.message : "Could not load your family workspace.");
     }
-  }, [schoolSlug]);
+  }, []);
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
@@ -79,7 +81,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
           <span>smart<span className="wordmark-strong">schools</span></span>
         </Link>
         <div className="student-topbar-actions">
-          {data ? <span className="student-school-label">{data.school.name} · Family</span> : null}
+          {data ? <span className="student-school-label">Family workspace</span> : null}
           <ThemeToggle />
           {session ? <button className="student-signout" onClick={() => void signOut()} type="button">Sign out</button> : null}
         </div>
@@ -106,20 +108,28 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
               <div>
                 <span className="student-eyebrow">FAMILY WORKSPACE</span>
                 <h1>Welcome back.</h1>
-                <p>View the school information your child’s relationship permissions allow.</p>
+                <p>See your children across schools, with each school’s permissions kept separate.</p>
               </div>
               <div className="student-summary"><span><strong>{data.children.length}</strong> linked {data.children.length === 1 ? "student" : "students"}</span></div>
             </section>
             {data.children.length ? <div className="student-class-list">
-              {data.children.map((child) => (
-                <section className="student-class-card" key={child.relationshipId}>
-                  <header className="student-class-heading">
-                    <div>
-                      <span className="student-eyebrow">{child.relationship}</span>
-                      <h2>{child.student.firstName} {child.student.lastName}</h2>
-                      {child.permissions.academic && child.student.studentNumber ? <p>Student ID · {child.student.studentNumber}</p> : null}
-                    </div>
-                  </header>
+              {data.children.map((child, childIndex) => (
+                <CollapsibleSection
+                  className="student-class-card"
+                  heading={
+                    <header className="student-class-heading">
+                      <div>
+                        <span className="student-eyebrow">{child.relationship}</span>
+                        <h2>{child.student.firstName} {child.student.lastName}</h2>
+                        <p><Link href={`/s/${encodeURIComponent(child.school.slug)}`}>{child.school.name}</Link></p>
+                        {child.permissions.academic && child.student.studentNumber ? <p>Student ID · {child.student.studentNumber}</p> : null}
+                      </div>
+                    </header>
+                  }
+                  key={child.relationshipId}
+                  label={`${child.student.firstName} ${child.student.lastName} information`}
+                  mobileCollapsed={childIndex > 0}
+                >
                   {child.permissions.academic ? child.student.enrollments.length ? (
                     <ul className="student-shared-work-list">
                       {child.student.enrollments.map((enrollment) => <li key={enrollment.id}>
@@ -128,7 +138,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
                       </li>)}
                     </ul>
                   ) : <p className="student-no-work">No current class enrolment is available.</p> : null}
-                </section>
+                </CollapsibleSection>
               ))}
             </div> : <section className="student-empty-state"><h2>No active child links yet.</h2><p>Your school needs to verify and activate a guardian relationship before information appears here.</p></section>}
           </>

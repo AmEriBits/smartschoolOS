@@ -17,6 +17,8 @@ import {
   InviteGuardianDto,
   ImportPeopleDto,
   LinkGuardianDto,
+  RevokeGuardianRelationshipDto,
+  TransferStudentDto,
 } from "./school-people.dto";
 import { SchoolPeopleService } from "./school-people.service";
 
@@ -57,6 +59,15 @@ export class SchoolPeopleController {
     return this.people.retryTeacherInvitation(slug, request.user, membershipId);
   }
 
+  @Post("teachers/:membershipId/end-access")
+  endTeacherAccess(
+    @Param("schoolSlug") slug: string,
+    @Param("membershipId", new ParseUUIDPipe()) membershipId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.people.endTeacherAccess(slug, request.user, membershipId);
+  }
+
   @Post("students")
   createStudent(
     @Param("schoolSlug") slug: string,
@@ -64,6 +75,16 @@ export class SchoolPeopleController {
     @Body() input: CreateStudentDto,
   ) {
     return this.people.createStudent(slug, request.user, input);
+  }
+
+  @Post("students/:studentId/transfer")
+  transferStudent(
+    @Param("schoolSlug") slug: string,
+    @Param("studentId", new ParseUUIDPipe()) studentId: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() input: TransferStudentDto,
+  ) {
+    return this.people.transferStudent(slug, request.user, studentId, input);
   }
 
   @Post("students/:studentId/credentials")
@@ -83,6 +104,16 @@ export class SchoolPeopleController {
     @Body() input: LinkGuardianDto,
   ) {
     return this.people.linkGuardian(slug, request.user, studentId, input);
+  }
+
+  @Post("guardian-relationships/:relationshipId/revoke")
+  revokeGuardianRelationship(
+    @Param("schoolSlug") slug: string,
+    @Param("relationshipId", new ParseUUIDPipe()) relationshipId: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() input: RevokeGuardianRelationshipDto,
+  ) {
+    return this.people.revokeGuardianRelationship(slug, request.user, relationshipId, input);
   }
 
   @Post("guardians")

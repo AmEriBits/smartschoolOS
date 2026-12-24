@@ -13,3 +13,14 @@ export class ParentWorkspaceController {
     return this.parentWorkspace.getWorkspace(slug, request.user);
   }
 }
+
+@Controller("parent")
+@UseGuards(SupabaseAuthGuard)
+export class ParentFamilyWorkspaceController {
+  constructor(private readonly parentWorkspace: ParentWorkspaceService) {}
+
+  @Get("workspace")
+  getFamilyWorkspace(@Req() request: AuthenticatedRequest) {
+    return this.parentWorkspace.getFamilyWorkspace(request.user);
+  }
+}

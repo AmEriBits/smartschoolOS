@@ -18,7 +18,7 @@ export async function apiRequest<T>(
   const text = await response.text();
   let payload: T | { message?: string | string[] };
   if (!text) {
-    payload = {} as T;
+    payload = (response.status === 204 ? {} : null) as T;
   } else {
     try {
       payload = JSON.parse(text) as T | { message?: string | string[] };

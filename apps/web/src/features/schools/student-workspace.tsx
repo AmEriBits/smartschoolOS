@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -221,26 +222,40 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
             {workspace.classes.length ? (
               <div className="student-class-list">
-                {workspace.classes.map((classItem) => (
-                  <section className="student-class-card" key={classItem.id}>
-                    <header className="student-class-heading">
-                      <div>
-                        <span className="student-eyebrow">{classItem.academicYear.name}</span>
-                        <h2>{classItem.classArm.grade.name} · {classItem.classArm.name}</h2>
-                        <p>{classItem.classArm.campus.name}</p>
-                      </div>
-                      <span className="student-class-dates">
-                        {formatDate(classItem.academicYear.startsOn)} – {formatDate(classItem.academicYear.endsOn)}
-                      </span>
-                    </header>
+                {workspace.classes.map((classItem, classIndex) => (
+                  <CollapsibleSection
+                    className="student-class-card"
+                    heading={
+                      <header className="student-class-heading">
+                        <div>
+                          <span className="student-eyebrow">{classItem.academicYear.name}</span>
+                          <h2>{classItem.classArm.grade.name} · {classItem.classArm.name}</h2>
+                          <p>{classItem.classArm.campus.name}</p>
+                        </div>
+                        <span className="student-class-dates">
+                          {formatDate(classItem.academicYear.startsOn)} – {formatDate(classItem.academicYear.endsOn)}
+                        </span>
+                      </header>
+                    }
+                    key={classItem.id}
+                    label={`${classItem.classArm.grade.name} ${classItem.classArm.name}`}
+                    mobileCollapsed={classIndex > 0}
+                  >
                     {classItem.subjects.length ? (
                       <div className="student-subject-list">
-                        {classItem.subjects.map((subject) => (
-                          <article className="student-subject-card" key={`${subject.subject.id}-${subject.term.id}`}>
-                            <header>
-                              <div><h3>{subject.subject.name}</h3><span>{subject.term.academicYear.name} · {subject.term.name}</span></div>
-                              <span>{subject.classwork.length} shared</span>
-                            </header>
+                        {classItem.subjects.map((subject, subjectIndex) => (
+                          <CollapsibleSection
+                            className="student-subject-card"
+                            heading={
+                              <header>
+                                <div><h3>{subject.subject.name}</h3><span>{subject.term.academicYear.name} · {subject.term.name}</span></div>
+                                <span>{subject.classwork.length} shared</span>
+                              </header>
+                            }
+                            key={`${subject.subject.id}-${subject.term.id}`}
+                            label={`${subject.subject.name} shared work`}
+                            mobileCollapsed={classIndex > 0 || subjectIndex > 0}
+                          >
                             {subject.classwork.length ? (
                               <ul className="student-shared-work-list">
                                 {subject.classwork.map((item) => (
@@ -263,13 +278,13 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
                                 ))}
                               </ul>
                             ) : <p className="student-no-work">Your teacher hasn’t shared any lessons or tasks here yet.</p>}
-                          </article>
+                          </CollapsibleSection>
                         ))}
                       </div>
                     ) : (
                       <p className="student-no-work">Your school hasn’t connected subject assignments to this class yet.</p>
                     )}
-                  </section>
+                  </CollapsibleSection>
                 ))}
               </div>
             ) : (

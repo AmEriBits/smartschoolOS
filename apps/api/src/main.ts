@@ -6,7 +6,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix("api");
   const allowedOrigins = [
-    ...(process.env.WEB_ORIGIN ?? "http://localhost:3000").split(","),
+    ...(process.env.WEB_ORIGIN ?? "http://localhost:3000,http://localhost:3002,http://localhost:3003").split(","),
     process.env.SCHOOL_PORTAL_ORIGIN ?? "",
   ]
     .map((origin) => origin.trim())

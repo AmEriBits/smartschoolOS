@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
@@ -133,8 +134,12 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
       {notice ? <div className="setup-notice setup-notice-success" role="status">{notice}</div> : null}
 
       <div className="setup-grid">
-        <section className="setup-card">
-          <div className="setup-card-heading"><span>01</span><div><h2>Campuses</h2><p>Where learning takes place.</p></div></div>
+        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>01</span><div><h2>Campuses</h2><p>Where learning takes place.</p></div></div>}
+          label="campus setup"
+          mobileCollapsed={false}
+        >
           <form onSubmit={(event) => void save("campuses", {
             name: String(new FormData(event.currentTarget).get("name") ?? ""),
             code: String(new FormData(event.currentTarget).get("code") ?? ""),
@@ -148,10 +153,13 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <button className="setup-button" disabled={busy === "Campus"} type="submit">{busy === "Campus" ? "Saving…" : "Add campus"}</button>
           </form>
           <ul className="setup-record-list">{setup.campuses.map((campus) => <li key={campus.id}><strong>{campus.name}</strong>{campus.isMainSite ? <span>Main</span> : null}<small>{campus.code || campus.address || "Campus"}</small></li>)}</ul>
-        </section>
+        </CollapsibleSection>
 
-        <section className="setup-card">
-          <div className="setup-card-heading"><span>02</span><div><h2>Academic years</h2><p>Define the school year and its terms.</p></div></div>
+        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>02</span><div><h2>Academic years</h2><p>Define the school year and its terms.</p></div></div>}
+          label="academic year setup"
+        >
           <form onSubmit={(event) => void save("academic-years", {
             name: String(new FormData(event.currentTarget).get("name") ?? ""),
             startsOn: String(new FormData(event.currentTarget).get("startsOn") ?? ""),
@@ -175,10 +183,13 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
               <button className="setup-button setup-button-small" disabled={busy === "Term"} type="submit">Add term</button>
             </form>
           </li>)}</ul>
-        </section>
+        </CollapsibleSection>
 
-        <section className="setup-card">
-          <div className="setup-card-heading"><span>03</span><div><h2>Grades</h2><p>Organise the levels your school teaches.</p></div></div>
+        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>03</span><div><h2>Grades</h2><p>Organise the levels your school teaches.</p></div></div>}
+          label="grade setup"
+        >
           <form onSubmit={(event) => void save("grades", {
             name: String(new FormData(event.currentTarget).get("name") ?? ""),
             displayOrder: Number(new FormData(event.currentTarget).get("displayOrder") ?? 0),
@@ -188,10 +199,14 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <button className="setup-button" disabled={busy === "Grade"} type="submit">{busy === "Grade" ? "Saving…" : "Add grade"}</button>
           </form>
           <ul className="setup-record-list">{setup.grades.map((grade) => <li key={grade.id}><strong>{grade.name}</strong><small>Order {grade.displayOrder}</small></li>)}</ul>
-        </section>
+        </CollapsibleSection>
 
-        <section className="setup-card" id="class-arms">
-          <div className="setup-card-heading"><span>04</span><div><h2>Class arms</h2><p>Create classes for each year and campus.</p></div></div>
+        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>04</span><div><h2>Class arms</h2><p>Create classes for each year and campus.</p></div></div>}
+          id="class-arms"
+          label="class arm setup"
+        >
           <form onSubmit={(event) => void save("class-arms", {
             campusId: String(new FormData(event.currentTarget).get("campusId") ?? ""),
             academicYearId: String(new FormData(event.currentTarget).get("academicYearId") ?? ""),
@@ -205,10 +220,13 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <button className="setup-button" disabled={busy === "Class arm" || !setup.campuses.length || !setup.academicYears.length || !setup.grades.length} type="submit">{busy === "Class arm" ? "Saving…" : "Add class arm"}</button>
           </form>
           <ul className="setup-record-list">{setup.classArms.map((arm) => <li key={arm.id}><strong>{arm.grade.name} · {arm.name}</strong><small>{arm.academicYear.name} · {arm.campus.name}</small></li>)}</ul>
-        </section>
+        </CollapsibleSection>
 
-        <section className="setup-card">
-          <div className="setup-card-heading"><span>05</span><div><h2>Subjects</h2><p>Build your school’s subject catalogue.</p></div></div>
+        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>05</span><div><h2>Subjects</h2><p>Build your school’s subject catalogue.</p></div></div>}
+          label="subject setup"
+        >
           <form onSubmit={(event) => void save("subjects", {
             name: String(new FormData(event.currentTarget).get("name") ?? ""),
             code: String(new FormData(event.currentTarget).get("code") ?? ""),
@@ -218,10 +236,13 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <button className="setup-button" disabled={busy === "Subject"} type="submit">{busy === "Subject" ? "Saving…" : "Add subject"}</button>
           </form>
           <ul className="setup-record-list">{setup.subjects.map((subject) => <li key={subject.id}><strong>{subject.name}</strong><small>{subject.code || "Subject"}</small></li>)}</ul>
-        </section>
+        </CollapsibleSection>
 
-        <section className="setup-card">
-          <div className="setup-card-heading"><span>06</span><div><h2>Offer subjects</h2><p>Connect subjects to a class and term.</p></div></div>
+        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>06</span><div><h2>Offer subjects</h2><p>Connect subjects to a class and term.</p></div></div>}
+          label="subject offering setup"
+        >
           <form onSubmit={(event) => void save("subject-offerings", {
             classArmId: String(new FormData(event.currentTarget).get("classArmId") ?? ""),
             subjectId: String(new FormData(event.currentTarget).get("subjectId") ?? ""),
@@ -233,7 +254,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <button className="setup-button" disabled={busy === "Subject offering" || !setup.classArms.length || !setup.subjects.length || !terms.length} type="submit">{busy === "Subject offering" ? "Saving…" : "Offer subject"}</button>
           </form>
           <ul className="setup-record-list">{setup.subjectOfferings.map((offering) => <li key={offering.id}><strong>{offering.subject.name}</strong><small>{offering.classArm.grade.name} {offering.classArm.name} · {offering.term.academicYear.name} {offering.term.name}</small></li>)}</ul>
-        </section>
+        </CollapsibleSection>
       </div>
       <footer className="school-setup-footer"><span>{setup.school.status === "ONBOARDING" ? "School onboarding" : "School active"}</span><button className="setup-link-button" onClick={() => void supabase.auth.signOut()} type="button">Sign out</button></footer>
     </main>

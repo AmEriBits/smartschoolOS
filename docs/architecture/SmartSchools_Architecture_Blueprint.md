@@ -81,13 +81,16 @@ Infrastructure must be described as code, reviewed through GitHub, and deployed 
 
 `Platform → Organisation/Tenant → School → Campus → Academic year → Term → Section → Class level → Class arm → Subject offering → Teacher assignment`
 
-Student identity is stable; enrolment records are time-bounded placements. Campus moves and class changes create history instead of rewriting prior placements. A parent or guardian may be linked to multiple students and campuses with separate permissions for each relationship.
+Student identity is stable; enrolment records are time-bounded placements with at most one active class per academic year. Same-school class and campus transfers end the prior placement, preserve its reason and dates, and create an audited current placement. Teacher assignments are also ended rather than deleted.
 
 ### Authorization rules
 
 - Every school-owned record has a tenant identifier; add campus and other scope identifiers where domain policy requires them.
 - Resolve user identity and active scope from the authenticated server-side session. Do not trust tenant IDs, child IDs, or role claims supplied by clients without database-backed authorization checks.
 - Model staff RBAC and contextual relationship permissions separately. Guardian permissions include academic, attendance, finance, communication, consent, emergency-contact, and pickup capabilities.
+- A teacher has one active home-school membership across the platform and may hold teaching assignments at multiple campuses of that school. An organisation administrator can separately grant time-limited, selected-class, read-only visibility into another school in the same organisation. Class metadata is included; student rosters are off by default and opt-in per grant. Grants never confer teaching actions or family, finance, or unrelated student access. Grants are revoked on expiry, teacher membership end, school suspension or move, and suspended organisation access.
+- Guardian access is relationship-scoped. A guardian can be linked to multiple children across schools, including siblings at different campuses; revoking one link cannot affect other children or guardians. The family workspace aggregates only accepted active links and applies each link's permissions independently.
+- Platform school renames and organisation moves preserve the school's stable ID and URL slug, record old and new identity in the audit history, and revoke grants involving a moved school.
 - Apply database row-level security as defense in depth. Use transaction-scoped tenant context, forced policies where supported, and tests that exercise the real application database role.
 - Audit sensitive student-record access, permission changes, curriculum approvals, official grade approvals, AI-generated artifacts, payment transitions, pickup authorization, and handover confirmation.
 
@@ -150,7 +153,9 @@ Keep AI provider choice behind a `ModelProvider` interface. Phase 0 selects the 
 Automate these checks before the POC is accepted:
 
 - **Tenant isolation:** cross-tenant and cross-campus reads/writes fail for API, background jobs, exports, object URLs, and database policies.
-- **Family authorization:** guardians see only linked children and only capabilities granted on each relationship; revocation takes effect server-side.
+- **Family authorization:** guardians see only accepted active child links and only capabilities granted on each relationship across schools; revocation takes effect server-side without disturbing sibling or shared-custody links.
+- **Placement lifecycle:** same-school transfers retain ended enrollment and teacher-assignment history while enforcing a single active enrollment per student and academic year.
+- **School identity lifecycle:** platform rename/move actions keep IDs and URLs stable, record audit history, and revoke cross-school grants on organisation moves.
 - **Curriculum lifecycle:** extraction remains a draft until review; approval creates a version; resources and assessments retain version/source provenance.
 - **Learning loop:** assessment and practice evidence update the intended topic mastery and recommendation; duplicate events do not double-apply evidence.
 - **AI governance:** retrieval cannot cross tenants; outputs cite approved sources internally; unsafe prompts are handled by guardrails; generated content cannot publish without the configured educator approval.

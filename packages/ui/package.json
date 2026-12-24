@@ -21,6 +21,10 @@
       "types": "./dist/loading-screen.d.ts",
       "default": "./dist/loading-screen.js"
     },
+    "./collapsible-section": {
+      "types": "./dist/collapsible-section.d.ts",
+      "default": "./dist/collapsible-section.js"
+    },
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

@@ -1,4 +1,17 @@
-import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import {
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEmail,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from "class-validator";
 
 export class CreateSchoolApplicationDto {
   @IsString()
@@ -124,7 +137,7 @@ export class SaveSchoolApplicationDraftDto {
   administratorEmail?: string;
 }
 
-export class CreateOrganisationSchoolDto {
+export class CreateOrganisationSchoolApplicationDto {
   @IsString()
   @MinLength(2)
   @MaxLength(160)
@@ -136,16 +149,91 @@ export class CreateOrganisationSchoolDto {
   firstCampusName!: string;
 
   @IsString()
+  @MinLength(5)
+  @MaxLength(240)
+  schoolAddress!: string;
+
+  @IsString()
   @MinLength(2)
   @MaxLength(160)
   location!: string;
 
-  @IsIn(["Primary school", "Secondary school", "K–12 school", "School group"])
+  @IsIn(["Primary school", "Secondary school", "K–12 school", "Other"])
   schoolType!: string;
+
+  @IsIn(["Private", "Public", "Faith-based", "Community/NGO", "Other"])
+  ownershipType!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  registrationNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(253)
+  officialDomain?: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  contactName!: string;
+
+  @IsString()
+  @MinLength(7)
+  @MaxLength(32)
+  contactPhone!: string;
 
   @IsEmail()
   @MaxLength(254)
   administratorEmail!: string;
+}
+
+export class CreateTeacherSchoolAccessGrantDto {
+  @IsUUID()
+  teacherMembershipId!: string;
+
+  @IsUUID()
+  targetSchoolId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID("all", { each: true })
+  campusIds!: string[];
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID("all", { each: true })
+  classArmIds!: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  includeClassRosters?: boolean;
+
+  @IsDateString()
+  expiresAt!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class UpdatePlatformSchoolIdentityDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  name!: string;
+
+  @IsUUID()
+  organisationId!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(500)
+  reason!: string;
 }
 
 export class AcceptInvitationDto {

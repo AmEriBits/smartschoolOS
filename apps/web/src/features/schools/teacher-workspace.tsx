@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -55,11 +56,50 @@ type AssignmentDetail = {
   classwork: Classwork[];
 };
 
-type TeacherWorkspaceData = {
+type TeacherWorkspaceBase = {
   school: { id: string; name: string; slug: string };
   teacher: { id: string; email: string };
-  assignments: Assignment[];
 };
+
+type TeacherWorkspaceData = TeacherWorkspaceBase & (
+  | {
+    accessMode: "READ_ONLY";
+    assignments: [];
+    readOnlyAccess: {
+      expiresAt: string;
+      campuses: { id: string; name: string }[];
+      includeClassRosters: boolean;
+      classes: {
+        id: string;
+        name: string;
+        grade: { name: string };
+        campus: { name: string };
+        academicYear: { name: string };
+        students?: { id: string; firstName: string; lastName: string; studentNumber: string | null }[];
+      }[];
+    };
+  }
+  | {
+    accessMode: "HOME";
+    assignments: Assignment[];
+    schoolAccessGrants: {
+    id: string;
+    expiresAt: string;
+    targetSchool: { name: string; slug: string };
+    campuses: { campus: { id: string; name: string } }[];
+    classArms: {
+      classArm: {
+        id: string;
+        name: string;
+        grade: { name: string };
+        campus: { name: string };
+        academicYear: { name: string };
+      };
+    }[];
+    includeClassRosters: boolean;
+    }[];
+  }
+);
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(value));
@@ -156,7 +196,7 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
         },
       );
       setSelected((current) => current ? { ...current, classwork: [created, ...current.classwork] } : current);
-      setWorkspace((current) => current ? {
+      setWorkspace((current) => current?.accessMode === "HOME" ? {
         ...current,
         assignments: current.assignments.map((assignment) =>
           assignment.id === selected.assignment.id
@@ -212,7 +252,9 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
   }
 
   const assignedClasses = new Set(workspace?.assignments.map(({ subjectOffering }) => subjectOffering.classArm.id));
-  const schoolAdminHref = `/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/dashboard`;
+  const schoolAdminHref = workspace?.accessMode === "READ_ONLY"
+    ? "/schools"
+    : `/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/dashboard`;
 
   return (
     <main className="teacher-workspace">
@@ -229,14 +271,18 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
       </header>
 
       <div className="teacher-content">
-        <Link className="teacher-back-link" href={schoolAdminHref}>← School workspace</Link>
+        <Link className="teacher-back-link" href={schoolAdminHref}>
+          ← {workspace?.accessMode === "READ_ONLY" ? "School directory" : "School workspace"}
+        </Link>
         <section className="teacher-welcome">
           <div>
-            <span className="teacher-eyebrow">YOUR TEACHING SPACE</span>
+            <span className="teacher-eyebrow">{workspace?.accessMode === "READ_ONLY" ? "APPROVED SCHOOL ACCESS" : "YOUR TEACHING SPACE"}</span>
             <h1>{workspace ? `Welcome, ${workspace.teacher.email.split("@")[0]}.` : "Your classes, connected."}</h1>
-            <p>See your assigned teaching, get to know your class, and prepare lessons and tasks.</p>
+            <p>{workspace?.accessMode === "READ_ONLY"
+              ? "This is a read-only school overview. Student and family records, class rosters, and teaching tools are not available."
+              : "See your assigned teaching, get to know your class, and prepare lessons and tasks."}</p>
           </div>
-          {workspace ? (
+          {workspace && workspace.accessMode === "HOME" ? (
             <div className="teacher-summary">
               <span><strong>{workspace.assignments.length}</strong> subject assignments</span>
               <span><strong>{assignedClasses.size}</strong> class groups</span>
@@ -261,25 +307,66 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <p>Use the teacher account invited by your school administrator. Your assignments are private to your school membership.</p>
             <Link className="teacher-primary-button" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/teacher`}>Go to teacher sign in</Link>
           </section>
+        ) : workspace?.accessMode === "READ_ONLY" ? (
+          <CollapsibleSection
+            className="teacher-read-only-card"
+            heading={<><span className="teacher-eyebrow">LIMITED ACCESS</span><h2>Limited read-only access</h2></>}
+            label="limited read-only access"
+          >
+            <p>Your organisation administrator approved access to selected class groups. This grant expires {formatDate(workspace.readOnlyAccess.expiresAt)}. You cannot teach, change records, or view family and finance information.</p>
+            <div className="teacher-read-only-campuses">
+              <strong>Approved campuses</strong>
+              <ul>{workspace.readOnlyAccess?.campuses.map((campus) => <li key={campus.id}>{campus.name}</li>)}</ul>
+            </div>
+            <div className="teacher-read-only-campuses">
+              <strong>Approved classes</strong>
+              {workspace.readOnlyAccess.classes.map((classArm) => (
+                <section key={classArm.id}>
+                  <p>{classArm.grade.name} {classArm.name} · {classArm.academicYear.name} · {classArm.campus.name}</p>
+                  {workspace.readOnlyAccess.includeClassRosters ? (
+                    classArm.students?.length ? <ul>{classArm.students.map((student) => (
+                      <li key={student.id}>{student.firstName} {student.lastName}{student.studentNumber ? ` · ${student.studentNumber}` : ""}</li>
+                    ))}</ul> : <p>No students are currently enrolled.</p>
+                  ) : null}
+                </section>
+              ))}
+            </div>
+          </CollapsibleSection>
         ) : workspace ? (
+          <>
           <div className="teacher-dashboard-grid">
-            <section className="teacher-assignment-section">
-              <div className="teacher-section-heading">
-                <div><span className="teacher-eyebrow">YOUR TIMETABLE</span><h2>Assigned classes</h2></div>
-                <span>{workspace.assignments.length} subjects</span>
-              </div>
+            <CollapsibleSection
+              className="teacher-assignment-section"
+              heading={
+                <div className="teacher-section-heading">
+                  <div><span className="teacher-eyebrow">YOUR TIMETABLE</span><h2>Assigned classes</h2></div>
+                  <span>{workspace.assignments.length} subjects</span>
+                </div>
+              }
+              label="assigned classes"
+              mobileCollapsed={false}
+            >
               {workspace.assignments.length ? (
                 <div className="teacher-assignment-list">
-                  {workspace.assignments.map((assignment) => {
+                  {workspace.assignments.map((assignment, assignmentIndex) => {
                     const offering = assignment.subjectOffering;
                     return (
-                      <article className={`teacher-assignment-card${selected?.assignment.id === assignment.id ? " is-selected" : ""}`} key={assignment.id}>
-                        <div className="teacher-assignment-card-top">
-                          <span className="teacher-subject-mark">{offering.subject.name.slice(0, 1)}</span>
-                          <span className="teacher-work-count">{assignment._count.classwork} prepared</span>
-                        </div>
-                        <h3>{offering.subject.name}</h3>
-                        <p>{offering.classArm.grade.name} · {offering.classArm.name}</p>
+                      <CollapsibleSection
+                        className={`teacher-assignment-card${selected?.assignment.id === assignment.id ? " is-selected" : ""}`}
+                        heading={
+                          <div className="teacher-assignment-summary">
+                            <div className="teacher-assignment-card-top">
+                              <span className="teacher-subject-mark">{offering.subject.name.slice(0, 1)}</span>
+                              <span className="teacher-work-count">{assignment._count.classwork} prepared</span>
+                            </div>
+                            <h3>{offering.subject.name}</h3>
+                            <p>{offering.classArm.grade.name} · {offering.classArm.name}</p>
+                          </div>
+                        }
+                        key={assignment.id}
+                        label={`${offering.subject.name} assignment`}
+                        mobileCollapsed={assignmentIndex > 0}
+                      >
                         <div className="teacher-assignment-meta">
                           <span>{offering.term.academicYear.name} · {offering.term.name}</span>
                           <span>{offering.classArm.campus.name}</span>
@@ -287,7 +374,7 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
                         <button className="teacher-open-class" disabled={Boolean(openingAssignmentId)} onClick={() => void openAssignment(assignment.id)} type="button">
                           {openingAssignmentId === assignment.id ? "Opening…" : "Open class & roster"} <span aria-hidden="true">→</span>
                         </button>
-                      </article>
+                      </CollapsibleSection>
                     );
                   })}
                 </div>
@@ -298,7 +385,7 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
                   <p>When your school administrator assigns you to a class and subject, it will appear here.</p>
                 </div>
               )}
-            </section>
+            </CollapsibleSection>
 
             <section aria-live="polite" className="teacher-class-panel">
               {selected ? (
@@ -319,6 +406,31 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
               )}
             </section>
           </div>
+          {workspace.schoolAccessGrants?.length ? (
+            <CollapsibleSection
+              className="teacher-access-grants"
+              heading={<><span className="teacher-eyebrow">ORGANISATION ACCESS</span><h2>Approved read-only schools</h2></>}
+              label="approved read-only schools"
+            >
+              <p>These temporary grants do not change your home-school membership or teaching permissions.</p>
+              <ul>
+                {workspace.schoolAccessGrants.map((grant) => (
+                  <li key={grant.id}>
+                    <div>
+                      <strong>{grant.targetSchool.name}</strong>
+                      <span>{grant.classArms.map(({ classArm }) =>
+                        `${classArm.grade.name} ${classArm.name} · ${classArm.academicYear.name} · ${classArm.campus.name}`,
+                      ).join(", ")}</span>
+                      <span>{grant.includeClassRosters ? "Read-only rosters enabled" : "No student rosters"}</span>
+                    </div>
+                    <span>Expires {formatDate(grant.expiresAt)}</span>
+                    <Link href={`/s/${encodeURIComponent(grant.targetSchool.slug)}/workspace/teacher/dashboard`}>View overview →</Link>
+                  </li>
+                ))}
+              </ul>
+            </CollapsibleSection>
+          ) : null}
+          </>
         ) : (
           <section className="teacher-empty-state">
             <h2>We couldn’t load your assignments.</h2>
@@ -354,11 +466,16 @@ function ClassWorkspace({
         <span className="teacher-class-campus">{offering.classArm.campus.name}</span>
       </div>
 
-      <section className="teacher-roster-section">
-        <div className="teacher-section-heading">
-          <div><span className="teacher-eyebrow">STUDENT LIST</span><h3>Class roster</h3></div>
-          <span>{detail.roster.length} students</span>
-        </div>
+      <CollapsibleSection
+        className="teacher-roster-section"
+        heading={
+          <div className="teacher-section-heading">
+            <div><span className="teacher-eyebrow">STUDENT LIST</span><h3>Class roster</h3></div>
+            <span>{detail.roster.length} students</span>
+          </div>
+        }
+        label="class roster"
+      >
         {detail.roster.length ? (
           <ol className="teacher-roster">
             {detail.roster.map(({ id, student }, index) => (
@@ -373,13 +490,19 @@ function ClassWorkspace({
         ) : (
           <p className="teacher-roster-empty">No students are enrolled in this class for this academic year yet.</p>
         )}
-      </section>
+      </CollapsibleSection>
 
-      <section className="teacher-classwork-section">
-        <div className="teacher-section-heading">
-          <div><span className="teacher-eyebrow">PREPARATION</span><h3>Lessons & tasks</h3></div>
-          <span>{detail.classwork.length} saved</span>
-        </div>
+      <CollapsibleSection
+        className="teacher-classwork-section"
+        heading={
+          <div className="teacher-section-heading">
+            <div><span className="teacher-eyebrow">PREPARATION</span><h3>Lessons & tasks</h3></div>
+            <span>{detail.classwork.length} saved</span>
+          </div>
+        }
+        label="lessons and tasks"
+        mobileCollapsed={false}
+      >
         <form className="teacher-classwork-form" onSubmit={onSubmit}>
           <label>Prepare
             <select defaultValue="LESSON" name="type">
@@ -425,7 +548,7 @@ function ClassWorkspace({
             ))}
           </ul>
         ) : null}
-      </section>
+      </CollapsibleSection>
     </div>
   );
 }

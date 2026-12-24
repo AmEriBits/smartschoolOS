@@ -51,6 +51,27 @@ enum SchoolStatus {
   SUSPENDED
 }
 
+enum PlatformOperatorRole {
+  SUPER_ADMIN
+  OPERATOR
+}
+
+enum PlatformOperatorStatus {
+  INVITED
+  ACTIVE
+  REVOKED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  ENDED
+}
+
+enum TeacherAssignmentStatus {
+  ACTIVE
+  ENDED
+}
+
 enum SchoolMembershipRole {
   SCHOOL_ADMIN
   TEACHER
@@ -106,24 +127,25 @@ model SchoolApplication {
   expiresAt          DateTime?
   schoolId           String?                 @unique @db.Uuid
   school             School?                 @relation(fields: [schoolId], references: [id])
-  organisationId     String?                 @unique @db.Uuid
+  organisationId     String?                 @db.Uuid
   organisation       Organisation?           @relation(fields: [organisationId], references: [id])
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
 
   @@index([status, createdAt])
   @@index([applicantAuthId, status])
+  @@index([organisationId, status])
 }
 
 model Organisation {
-  id          String                   @id @default(uuid()) @db.Uuid
-  name        String
-  slug        String                   @unique
-  application SchoolApplication?
-  schools     School[]
-  memberships OrganisationMembership[]
-  createdAt   DateTime                 @default(now())
-  updatedAt   DateTime                 @updatedAt
+  id           String                   @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String                   @unique
+  applications SchoolApplication[]
+  schools      School[]
+  memberships  OrganisationMembership[]
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
 }
 
 model Profile {
@@ -164,18 +186,18 @@ model OrganisationMembership {
 }
 
 model School {
-  id                    String                 @id @default(uuid()) @db.Uuid
-  organisationId        String                 @db.Uuid
+  id                    String                     @id @default(uuid()) @db.Uuid
+  organisationId        String                     @db.Uuid
   name                  String
-  slug                  String                 @unique
-  schoolCode            String                 @unique
+  slug                  String                     @unique
+  schoolCode            String                     @unique
   location              String
   schoolType            String
   address               String?
   ownershipType         String?
-  status                SchoolStatus           @default(ONBOARDING)
-  discoverable          Boolean                @default(false)
-  organisation          Organisation           @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  status                SchoolStatus               @default(ONBOARDING)
+  discoverable          Boolean                    @default(false)
+  organisation          Organisation               @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   application           SchoolApplication?
   memberships           SchoolMembership[]
   teacherProfiles       TeacherProfile[]
@@ -190,24 +212,26 @@ model School {
   studentEnrollments    StudentEnrollment[]
   teacherAssignments    TeacherAssignment[]
   teacherClasswork      TeacherClasswork[]
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
+  teacherAccessGrants   TeacherSchoolAccessGrant[] @relation("TeacherAccessTargetSchool")
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
 
   @@unique([organisationId, name])
   @@index([status, discoverable, name])
 }
 
 model Campus {
-  id         String     @id @default(uuid()) @db.Uuid
-  schoolId   String     @db.Uuid
-  name       String
-  code       String?
-  address    String?
-  isMainSite Boolean    @default(false)
-  school     School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  classArms  ClassArm[]
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  id                  String                           @id @default(uuid()) @db.Uuid
+  schoolId            String                           @db.Uuid
+  name                String
+  code                String?
+  address             String?
+  isMainSite          Boolean                          @default(false)
+  school              School                           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classArms           ClassArm[]
+  teacherAccessGrants TeacherSchoolAccessGrantCampus[]
+  createdAt           DateTime                         @default(now())
+  updatedAt           DateTime                         @updatedAt
 
   @@unique([schoolId, name])
   @@unique([schoolId, code])
@@ -276,6 +300,7 @@ model ClassArm {
   grade              Grade               @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   subjectOfferings   SubjectOffering[]
   studentEnrollments StudentEnrollment[]
+  teacherAccessGrants TeacherSchoolAccessGrantClass[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
@@ -356,6 +381,9 @@ model GuardianRelationship {
   relationship         String
   permissions          Json             @default("{}")
   status               String           @default("PENDING")
+  revokedAt            DateTime?
+  revokedByAuthId      String?          @db.Uuid
+  revocationReason     String?
   school               School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   guardianMembership   SchoolMembership @relation(fields: [guardianMembershipId], references: [id], onDelete: Cascade)
   student              Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -364,7 +392,7 @@ model GuardianRelationship {
   profile              Profile?         @relation(fields: [profileId], references: [id])
   profileId            String?          @db.Uuid
 
-  @@unique([guardianMembershipId, studentId])
+  @@index([guardianMembershipId, studentId, status])
   @@index([schoolId, studentId])
   @@index([guardianMembershipId, status])
 }
@@ -375,14 +403,19 @@ model StudentEnrollment {
   studentId      String       @db.Uuid
   classArmId     String       @db.Uuid
   academicYearId String       @db.Uuid
+  status         EnrollmentStatus @default(ACTIVE)
+  startsAt       DateTime     @default(now())
+  endsAt         DateTime?
+  transferReason String?
+  endedByAuthId  String?      @db.Uuid
   school         School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   student        Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
   classArm       ClassArm     @relation(fields: [classArmId], references: [id], onDelete: Restrict)
   academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
   createdAt      DateTime     @default(now())
 
-  @@unique([studentId, academicYearId])
-  @@index([schoolId, classArmId, academicYearId])
+  @@index([studentId, academicYearId, status])
+  @@index([schoolId, classArmId, academicYearId, status])
 }
 
 model TeacherAssignment {
@@ -390,15 +423,18 @@ model TeacherAssignment {
   schoolId            String             @db.Uuid
   teacherMembershipId String             @db.Uuid
   subjectOfferingId   String             @db.Uuid
+  status              TeacherAssignmentStatus @default(ACTIVE)
+  endedAt             DateTime?
+  endedByAuthId       String?            @db.Uuid
   school              School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   teacher             SchoolMembership   @relation(fields: [teacherMembershipId], references: [id], onDelete: Cascade)
   subjectOffering     SubjectOffering    @relation(fields: [subjectOfferingId], references: [id], onDelete: Cascade)
   classwork           TeacherClasswork[]
   createdAt           DateTime           @default(now())
 
-  @@unique([teacherMembershipId, subjectOfferingId])
-  @@index([schoolId, teacherMembershipId])
-  @@index([schoolId, subjectOfferingId])
+  @@index([teacherMembershipId, subjectOfferingId, status])
+  @@index([schoolId, teacherMembershipId, status])
+  @@index([schoolId, subjectOfferingId, status])
 }
 
 model TeacherClasswork {
@@ -423,32 +459,76 @@ model TeacherClasswork {
 }
 
 model SchoolMembership {
-  id                    String                 @id @default(uuid()) @db.Uuid
-  schoolId              String                 @db.Uuid
-  authUserId            String?                @db.Uuid
-  profileId             String?                @db.Uuid
+  id                    String                     @id @default(uuid()) @db.Uuid
+  schoolId              String                     @db.Uuid
+  authUserId            String?                    @db.Uuid
+  profileId             String?                    @db.Uuid
   email                 String
   role                  SchoolMembershipRole
-  status                SchoolMembershipStatus @default(INVITE_PENDING)
-  studentId             String?                @unique @db.Uuid
-  needsPasswordChange   Boolean                @default(false)
-  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student               Student?               @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  profile               Profile?               @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  status                SchoolMembershipStatus     @default(INVITE_PENDING)
+  studentId             String?                    @unique @db.Uuid
+  needsPasswordChange   Boolean                    @default(false)
+  school                School                     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student               Student?                   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  profile               Profile?                   @relation(fields: [profileId], references: [id], onDelete: SetNull)
   teacherAssignments    TeacherAssignment[]
   teacherClasswork      TeacherClasswork[]
   teacherProfile        TeacherProfile?
   guardianRelationships GuardianRelationship[]
+  teacherAccessGrants   TeacherSchoolAccessGrant[] @relation("TeacherAccessHomeMembership")
   roleAssignments       MembershipRole[]
   invitations           Invitation[]
-  createdAt             DateTime               @default(now())
+  createdAt             DateTime                   @default(now())
   acceptedAt            DateTime?
-  updatedAt             DateTime               @updatedAt
+  updatedAt             DateTime                   @updatedAt
 
   @@unique([schoolId, email, role])
   @@unique([schoolId, authUserId, role])
   @@index([authUserId, status])
   @@index([profileId, status])
+}
+
+model TeacherSchoolAccessGrant {
+  id                  String                           @id @default(uuid()) @db.Uuid
+  teacherMembershipId String                           @db.Uuid
+  targetSchoolId      String                           @db.Uuid
+  grantedByAuthId     String                           @db.Uuid
+  reason              String
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  revokedByAuthId     String?                          @db.Uuid
+  revocationReason    String?
+  includeClassRosters Boolean                          @default(false)
+  teacherMembership   SchoolMembership                 @relation("TeacherAccessHomeMembership", fields: [teacherMembershipId], references: [id], onDelete: Cascade)
+  targetSchool        School                           @relation("TeacherAccessTargetSchool", fields: [targetSchoolId], references: [id], onDelete: Cascade)
+  campuses            TeacherSchoolAccessGrantCampus[]
+  classArms           TeacherSchoolAccessGrantClass[]
+  createdAt           DateTime                         @default(now())
+  updatedAt           DateTime                         @updatedAt
+
+  @@unique([teacherMembershipId, targetSchoolId])
+  @@index([targetSchoolId, revokedAt, expiresAt])
+  @@index([teacherMembershipId, revokedAt, expiresAt])
+}
+
+model TeacherSchoolAccessGrantCampus {
+  accessGrantId String                   @db.Uuid
+  campusId      String                   @db.Uuid
+  accessGrant   TeacherSchoolAccessGrant @relation(fields: [accessGrantId], references: [id], onDelete: Cascade)
+  campus        Campus                   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+
+  @@id([accessGrantId, campusId])
+  @@index([campusId])
+}
+
+model TeacherSchoolAccessGrantClass {
+  accessGrantId String                   @db.Uuid
+  classArmId    String                   @db.Uuid
+  accessGrant   TeacherSchoolAccessGrant @relation(fields: [accessGrantId], references: [id], onDelete: Cascade)
+  classArm      ClassArm                 @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+
+  @@id([accessGrantId, classArmId])
+  @@index([classArmId])
 }
 
 model TeacherProfile {
@@ -533,12 +613,16 @@ model Invitation {
 }
 
 model PlatformOperator {
-  id         String   @id @default(uuid()) @db.Uuid
-  authUserId String   @unique @db.Uuid
-  email      String
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id              String                @id @default(uuid()) @db.Uuid
+  authUserId      String?               @unique @db.Uuid
+  email           String                @unique
+  role            PlatformOperatorRole  @default(OPERATOR)
+  status          PlatformOperatorStatus @default(INVITED)
+  invitedByAuthId String?               @db.Uuid
+  invitedAt       DateTime?
+  acceptedAt      DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
 }
 
 model AuditEvent {

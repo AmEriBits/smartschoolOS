@@ -27,7 +27,11 @@ export class SchoolSetupService {
 
   async getSetup(schoolSlug: string, user: AuthenticatedUser) {
     const school = await authorizeSchoolAdmin(this.prisma, schoolSlug, user);
-    const [campuses, academicYears, grades, classArms, subjects, subjectOfferings] = await Promise.all([
+    const [organisation, campuses, academicYears, grades, classArms, subjects, subjectOfferings] = await Promise.all([
+      this.prisma.organisation.findUniqueOrThrow({
+        where: { id: school.organisationId },
+        select: { name: true, slug: true },
+      }),
       this.prisma.campus.findMany({ where: { schoolId: school.id }, orderBy: [{ isMainSite: "desc" }, { name: "asc" }] }),
       this.prisma.academicYear.findMany({
         where: { schoolId: school.id },
@@ -48,7 +52,21 @@ export class SchoolSetupService {
       }),
     ]);
 
-    return { school: { id: school.id, name: school.name, slug: school.slug, status: school.status }, campuses, academicYears, grades, classArms, subjects, subjectOfferings };
+    return {
+      school: {
+        id: school.id,
+        name: school.name,
+        slug: school.slug,
+        status: school.status,
+        organisation,
+      },
+      campuses,
+      academicYears,
+      grades,
+      classArms,
+      subjects,
+      subjectOfferings,
+    };
   }
 
   async createCampus(schoolSlug: string, user: AuthenticatedUser, input: CreateCampusDto) {

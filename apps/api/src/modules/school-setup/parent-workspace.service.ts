@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException, Injectable } from "@nestjs/common";
-import { SchoolMembershipRole, SchoolMembershipStatus, SchoolStatus } from "@prisma/client";
+import { EnrollmentStatus, SchoolMembershipRole, SchoolMembershipStatus, SchoolStatus } from "@prisma/client";
 import type { AuthenticatedUser } from "../../auth/authenticated-user";
 import { PrismaService } from "../../database/prisma.service";
 
@@ -46,7 +46,7 @@ export class ParentWorkspaceService {
                 lastName: true,
                 studentNumber: true,
                 enrollments: {
-                  where: { schoolId: school.id },
+                  where: { schoolId: school.id, status: EnrollmentStatus.ACTIVE },
                   orderBy: { academicYear: { startsOn: "desc" } },
                   select: {
                     id: true,
@@ -80,5 +80,84 @@ export class ParentWorkspaceService {
         };
       }),
     };
+  }
+
+  async getFamilyWorkspace(user: AuthenticatedUser) {
+    if (!user.emailConfirmedAt) {
+      throw new ForbiddenException("Verify your email before viewing linked students.");
+    }
+
+    const memberships = await this.prisma.schoolMembership.findMany({
+      where: {
+        authUserId: user.id,
+        role: SchoolMembershipRole.PARENT,
+        status: SchoolMembershipStatus.ACTIVE,
+        school: { status: SchoolStatus.ACTIVE },
+        roleAssignments: {
+          some: {
+            role: {
+              code: "PARENT",
+              permissions: { some: { permission: { code: "guardian.child.read" } } },
+            },
+          },
+        },
+      },
+      orderBy: { school: { name: "asc" } },
+      select: {
+        school: { select: { id: true, name: true, slug: true } },
+        guardianRelationships: {
+          where: { status: "ACTIVE" },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            relationship: true,
+            permissions: true,
+            student: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                studentNumber: true,
+                enrollments: {
+                  where: { status: EnrollmentStatus.ACTIVE },
+                  orderBy: { academicYear: { startsOn: "desc" } },
+                  select: {
+                    id: true,
+                    academicYear: { select: { name: true } },
+                    classArm: {
+                      select: {
+                        name: true,
+                        grade: { select: { name: true } },
+                        campus: { select: { name: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const children = memberships.flatMap((membership) =>
+      membership.guardianRelationships.map((link) => {
+        const permissions = link.permissions as Record<string, boolean>;
+        return {
+          school: membership.school,
+          relationshipId: link.id,
+          relationship: link.relationship,
+          permissions,
+          student: {
+            id: link.student.id,
+            firstName: link.student.firstName,
+            lastName: link.student.lastName,
+            ...(permissions.academic ? { studentNumber: link.student.studentNumber } : {}),
+            enrollments: permissions.academic ? link.student.enrollments : [],
+          },
+        };
+      }),
+    );
+    return { children };
   }
 }

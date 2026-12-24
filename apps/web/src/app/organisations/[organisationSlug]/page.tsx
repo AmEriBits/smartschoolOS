@@ -29,7 +29,7 @@ export default async function OrganisationPage({ params }: Props) {
         <span className="eyebrow"><span className="eyebrow-dot" /> Organisation workspace</span>
         <h1>Schools in your organisation.</h1>
         <p className="organisation-management-intro">
-          Add school entities and their first campus. You can add more campuses from each school’s setup area.
+          See your organisation’s schools and campuses. Add campuses directly or submit a separate school for platform review.
         </p>
         <OrganisationSchoolsManager organisationSlug={organisationSlug} />
       </section>

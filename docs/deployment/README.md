@@ -22,7 +22,7 @@ cp .env.example .env
 npm run dev
 ```
 
-The website and school entry run at `http://localhost:3000`; the platform console runs at `http://localhost:3002`; the API health endpoint is `http://localhost:4000/api/health`.
+The website and school entry use `http://localhost:3000` by default (the current local demo uses port `3003`); the platform console runs at `http://localhost:3002`; the API health endpoint is `http://localhost:4000/api/health`.
 
 Start local Postgres (with pgvector) and Redis when needed. Postgres is published on port `55432` by default to avoid common host PostgreSQL conflicts:
 
@@ -46,18 +46,20 @@ Then open `http://localhost:3001`. The current Codex shell reports a macOS watch
 
 The onboarding flow uses Supabase Auth and PostgreSQL. Create a Supabase project, then configure:
 
-- In the repository-root `.env`, set `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `WEB_ORIGIN`, and `SCHOOL_PORTAL_ORIGIN`. Use the Supabase pooler URL for `DATABASE_URL` in serverless deployments and a direct or session-pooler URL for `DIRECT_URL` migrations. The service-role key is server-only and must never use a `NEXT_PUBLIC_` name. `SUPABASE_ANON_KEY` remains a supported legacy alternative to `SUPABASE_PUBLISHABLE_KEY`.
+- In the repository-root `.env`, set `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `WEB_ORIGIN`, `SCHOOL_PORTAL_ORIGIN`, and `PLATFORM_CONSOLE_URL`. Use the Supabase pooler URL for `DATABASE_URL` in serverless deployments and a direct or session-pooler URL for `DIRECT_URL` migrations. The service-role key is server-only and must never use a `NEXT_PUBLIC_` name. `SUPABASE_ANON_KEY` remains a supported legacy alternative to `SUPABASE_PUBLISHABLE_KEY`.
 - In the web and Platform Console runtime environments, set `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. `NEXT_PUBLIC_SUPABASE_ANON_KEY` remains a supported legacy alternative. For local Next.js development, put these in `apps/web/.env.local` and `apps/platform-console/.env.local`; use Vercel environment settings for deployments.
-- Enable email sign-in and add local and production app URL patterns to Supabase Auth’s allowed redirect URLs. School-admin invitations return to `/s/{schoolSlug}/workspace/school-admin`.
+- Enable email sign-in and add local and production app URL patterns to Supabase Auth’s allowed redirect URLs. The local `supabase/config.jsonc` allows the web app and platform console origins; restart the local Supabase stack after changing Auth config. Password recovery returns to the console, while school-admin invitations return to `/s/{schoolSlug}/workspace/school-admin`.
 - Configure API CORS `WEB_ORIGIN` with the allowed public web and console origins, separated by commas. Set `SCHOOL_PORTAL_ORIGIN` to the single origin that serves school sign-in and invitation callbacks; it is also allowed by API CORS.
 
-Create the first platform operator by signing that person up in Supabase Auth, then set their Auth user UUID and email as `PLATFORM_OPERATOR_USER_ID` and `PLATFORM_OPERATOR_EMAIL` in `.env` and run:
+Bootstrap the first platform super-admin by signing that person up in Supabase Auth, then set their Auth user UUID and email as `PLATFORM_OPERATOR_USER_ID` and `PLATFORM_OPERATOR_EMAIL` in `.env` and run:
 
 ```bash
 npm run db:seed-operator --workspace=@smartschools/api
 ```
 
-Only seeded, active operator accounts can review or provision schools. Approval creates a private onboarding tenant. The first administrator is either assigned from the verified applicant account or invited to the administrator email entered on the application. The tenant becomes publicly discoverable only after its administrator accepts access and an operator activates the school.
+Existing active operators become super-admins when the role migration is applied, preserving access and allowing a bootstrap administrator to manage accounts. Super-admins can invite individual operators, assign either the `SUPER_ADMIN` or `OPERATOR` role, and revoke access; operators keep school-management permissions but cannot manage operator accounts. Each invitation is delivered by email, and the final active super-admin cannot revoke their own account. Operator actions are audited.
+
+Approval creates a private onboarding tenant. The first administrator is either assigned from the verified applicant account or invited to the administrator email entered on the application. The tenant becomes publicly discoverable only after its administrator accepts access and an operator activates the school.
 
 ## Product direction
 
@@ -96,15 +98,15 @@ Keep student models evidence-based and appropriately scoped; AI recommendations 
 - Public school discovery returns only active, discoverable tenants. Invited administrators can reach a private workspace through their invitation link without exposing that school in the public directory.
 - A school UUID is an internal identifier. A public slug or school code helps find the school but is never a password. Authentication must verify the user's active school membership and role after school selection.
 - Workspace choices include school administrator, teacher, student and parent/guardian. Transport access is enabled per school rather than shown as a universal role.
-- The Platform Console UI requires Supabase sign-in, and all platform data/actions are separately protected by the API’s operator allowlist.
+- The Platform Console UI requires Supabase sign-in, and platform data/actions are protected by the API’s active-operator role checks. Super-admin-only endpoints manage operator accounts.
 - The initial sign-in flow verifies school membership. Full academic and operational dashboards are subsequent build phases.
-- Active school administrators can open `/s/{schoolSlug}/workspace/school-admin/setup` to create campuses, academic years and terms, grades, class arms, subjects, and subject offerings. The `/s/{schoolSlug}/workspace/school-admin/people` workspace adds school-scoped student roster profiles and class-year enrolments, teacher invitations, and teacher assignments to subject offerings. Student profiles do not require a student email or login; family linking and student access are separate future capabilities. People changes are administrator-only and audited.
+- Active school administrators can open `/s/{schoolSlug}/workspace/school-admin/setup` to create campuses, academic years and terms, grades, class arms, subjects, and subject offerings. The `/s/{schoolSlug}/workspace/school-admin/people` workspace supports student enrolments, mid-year class/campus transfers, teacher invitations and assignments, and guardian links. Enrolments and teacher assignments retain ended history instead of deleting prior placements. A teacher has one active home school and may teach across its campuses. Organisation administrators can grant temporary, class-scoped, read-only access to another school in the same organisation; class rosters are off by default and can be enabled per grant. Grants expire and are revoked when the teacher's home membership ends, a school is suspended or moved, or the teacher's organisation access is suspended. Guardians can have permission-scoped links to multiple children across schools; revoking one child link does not affect siblings or other guardians. The family workspace aggregates accepted active links across schools. Platform operators can rename or move a school without changing its stable ID or URL slug; these changes are audited. People and access changes are administrator-only and audited.
 
 The school is the shared source of truth behind each role-based workspace. The core hierarchy is:
 
 `Platform → Organisation / School Group → School → Campus → Academic Year → Term → Section → Grade → Class Arm`
 
-Enrolments connect students to class arms for a specific academic year. Subject offerings connect subjects to classes and terms; teacher assignments and timetables connect staff to those offerings. Lessons, classroom activities, assignments, assessments, attendance and progress records are attached to the appropriate class, term and student. Access is scoped by a person's role and school relationship; families need verified links to each child.
+Enrolments connect students to class arms for a specific academic year. Subject offerings connect subjects to classes and terms; teacher assignments and timetables connect staff to those offerings. Lessons, classroom activities, assignments, assessments, attendance and progress records are attached to the appropriate class, term and student. Access is scoped by a person's role and school relationship; families need verified links to each child. Cross-school teacher access is an explicit, expiring organisation-admin grant, not an additional home-school membership.
 
 ### Curriculum to teacher-approved lesson
 
@@ -135,7 +137,7 @@ The intended backend is a NestJS modular monolith with tenant-aware identity and
 
 The Next.js website and school entry (`apps/web`) are deployed at [smartschool-os-chi.vercel.app](https://smartschool-os-chi.vercel.app). Its Vercel project uses `apps/web` as the Root Directory. Configure its public API and Supabase Auth variables before using onboarding or sign-in.
 
-The Platform Console (`apps/platform-console`) runs locally at `http://localhost:3002` and is not deployed. Deploy it only after setting its public API/Auth variables and confirming the API’s operator allowlist and CORS configuration.
+The Platform Console (`apps/platform-console`) runs locally at `http://localhost:3002` and is not deployed. Deploy it only after setting its public API/Auth variables and confirming the API’s operator roles, `PLATFORM_CONSOLE_URL`, and CORS configuration.
 
 The NestJS API (`apps/api`) is deployed separately at [smartschools-api.vercel.app](https://smartschools-api.vercel.app), with `apps/api` as its Root Directory and GitHub deployments enabled from `main`. Configure `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `WEB_ORIGIN` in its production environment. Use the Supabase pooler URL for `DATABASE_URL` and a direct or session-pooler URL for `DIRECT_URL`; apply migrations from a trusted environment with `npm run db:deploy --workspace=@smartschools/api`. Do not use the development credentials in `.env.example` in production.
 

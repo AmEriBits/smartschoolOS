@@ -23,6 +23,12 @@ describe("apiRequest", () => {
     await expect(apiRequest<{ ok?: boolean }>("/test")).resolves.toEqual({});
   });
 
+  it("returns null for successful responses with no representation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
+
+    await expect(apiRequest<null>("/test")).resolves.toBeNull();
+  });
+
   it("returns a readable API error message", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ message: "School not found." }), {
