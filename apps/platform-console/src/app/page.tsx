@@ -55,6 +55,12 @@ type CurrentPlatformOperator = Pick<PlatformOperator, "id" | "email" | "role" | 
 
 type SchoolStatusFilter = "ALL" | School["status"];
 
+type SchoolActionFeedback = {
+  schoolId: string;
+  tone: "success" | "error";
+  message: string;
+};
+
 type SchoolDetail = Omit<School, "memberships"> & {
   application: {
     id: string;
@@ -173,6 +179,7 @@ export default function PlatformConsolePage() {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [schoolActionFeedback, setSchoolActionFeedback] = useState<SchoolActionFeedback | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("overview");
   const [schoolDetail, setSchoolDetail] = useState<SchoolDetail | null>(null);
@@ -305,13 +312,11 @@ export default function PlatformConsolePage() {
         setOperator(nextOperator);
         setOperators(nextOperators);
         setOperatorRoleDrafts(Object.fromEntries(nextOperators.map((entry) => [entry.id, entry.role])));
-        setNotice(
-          nextOperator.status === "INVITED"
-            ? "This operator invitation still needs to be accepted. Open the account setup link sent to your email."
-            : nextOperator.status === "REVOKED"
-              ? "Platform access for this account has been revoked."
-              : "",
-        );
+        if (nextOperator.status === "INVITED") {
+          setNotice("This operator invitation still needs to be accepted. Open the account setup link sent to your email.");
+        } else if (nextOperator.status === "REVOKED") {
+          setNotice("Platform access for this account has been revoked.");
+        }
         setError("");
       })
       .catch((requestError: unknown) => {
@@ -574,6 +579,7 @@ export default function PlatformConsolePage() {
     setBusyId(school.id);
     setError("");
     setNotice("");
+    setSchoolActionFeedback(null);
     let actionError = "";
     try {
       await apiRequest(
@@ -581,9 +587,12 @@ export default function PlatformConsolePage() {
         session.access_token,
         { method: "POST" },
       );
-      setNotice(`Administrator invitation sent for ${school.name}.`);
+      const message = `Administrator access email sent for ${school.name}.`;
+      setNotice(message);
+      setSchoolActionFeedback({ schoolId: school.id, tone: "success", message });
     } catch (requestError) {
       actionError = requestError instanceof Error ? requestError.message : "Could not send the administrator invitation.";
+      setSchoolActionFeedback({ schoolId: school.id, tone: "error", message: actionError });
     } finally {
       await loadDashboard(session.access_token);
       if (actionError) setError(actionError);
@@ -653,13 +662,18 @@ export default function PlatformConsolePage() {
     setBusyId(school.id);
     setError("");
     setNotice("");
+    setSchoolActionFeedback(null);
     try {
       await apiRequest(`/platform/schools/${school.id}/${action}`, session.access_token, { method: "POST" });
-      setNotice(`${school.name} was ${action === "suspend" ? "suspended" : "reactivated"}.`);
+      const message = `${school.name} was ${action === "suspend" ? "suspended" : "reactivated"}.`;
+      setNotice(message);
+      setSchoolActionFeedback({ schoolId: school.id, tone: "success", message });
       await loadDashboard(session.access_token);
       if (schoolDetail?.id === school.id) await openSchool(school);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : `Could not ${action} this school.`);
+      const message = requestError instanceof Error ? requestError.message : `Could not ${action} this school.`;
+      setError(message);
+      setSchoolActionFeedback({ schoolId: school.id, tone: "error", message });
     } finally {
       setBusyId("");
     }
@@ -670,6 +684,7 @@ export default function PlatformConsolePage() {
     setBusyId(school.id);
     setError("");
     setNotice("");
+    setSchoolActionFeedback(null);
     let actionError = "";
     try {
       await apiRequest(
@@ -677,11 +692,15 @@ export default function PlatformConsolePage() {
         session.access_token,
         { method: "POST" },
       );
-      setNotice(`${school.name} is active and discoverable.`);
+      const message = `${school.name} is active and discoverable.`;
+      setNotice(message);
+      setSchoolActionFeedback({ schoolId: school.id, tone: "success", message });
     } catch (requestError) {
       actionError = requestError instanceof Error ? requestError.message : "Could not activate this school.";
+      setSchoolActionFeedback({ schoolId: school.id, tone: "error", message: actionError });
     } finally {
       await loadDashboard(session.access_token);
+      if (!actionError && schoolDetail?.id === school.id) await openSchool(school);
       if (actionError) setError(actionError);
       setBusyId("");
     }
@@ -1068,18 +1087,34 @@ export default function PlatformConsolePage() {
                                   <div className="console-row-actions">
                                     <button onClick={() => void openSchool(school)} type="button">View school</button>
                                     {administrator && ["INVITE_FAILED", "INVITE_PENDING", "INVITED"].includes(administrator.status) ? (
-                                      <button disabled={busyId === school.id} onClick={() => void retryInvitation(school)} type="button">Resend administrator invite</button>
+                                      <button disabled={busyId === school.id} onClick={() => void retryInvitation(school)} type="button">
+                                        {busyId === school.id ? "Sending invite…" : "Resend administrator invite"}
+                                      </button>
                                     ) : null}
                                     {school.status === "ONBOARDING" && administrator?.status === "ACTIVE" ? (
-                                      <button disabled={busyId === school.id} onClick={() => void activateSchool(school)} type="button">Activate</button>
+                                      <button disabled={busyId === school.id} onClick={() => void activateSchool(school)} type="button">
+                                        {busyId === school.id ? "Activating…" : "Activate"}
+                                      </button>
                                     ) : null}
                                     {school.status === "ACTIVE" ? (
-                                      <button className="console-danger-action" disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "suspend")} type="button">Suspend</button>
+                                      <button className="console-danger-action" disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "suspend")} type="button">
+                                        {busyId === school.id ? "Suspending…" : "Suspend"}
+                                      </button>
                                     ) : null}
                                     {school.status === "SUSPENDED" ? (
-                                      <button disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "reactivate")} type="button">Reactivate</button>
+                                      <button disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "reactivate")} type="button">
+                                        {busyId === school.id ? "Reactivating…" : "Reactivate"}
+                                      </button>
                                     ) : null}
                                   </div>
+                                  {schoolActionFeedback?.schoolId === school.id ? (
+                                    <p
+                                      className={`console-school-action-feedback console-school-action-feedback-${schoolActionFeedback.tone}`}
+                                      role={schoolActionFeedback.tone === "error" ? "alert" : "status"}
+                                    >
+                                      {schoolActionFeedback.message}
+                                    </p>
+                                  ) : null}
                                 </td>
                               </tr>
                             );
@@ -1209,10 +1244,14 @@ export default function PlatformConsolePage() {
                         {schoolDetail.memberships.some((membership) =>
                           membership.role === "SCHOOL_ADMIN" && ["INVITE_FAILED", "INVITE_PENDING", "INVITED"].includes(membership.status),
                         ) ? (
-                          <button disabled={busyId === schoolDetail.id} onClick={() => void retryInvitation(schoolDetail)} type="button">Resend administrator invite</button>
+                          <button disabled={busyId === schoolDetail.id} onClick={() => void retryInvitation(schoolDetail)} type="button">
+                            {busyId === schoolDetail.id ? "Sending invite…" : "Resend administrator invite"}
+                          </button>
                         ) : null}
                         {schoolDetail.status === "ONBOARDING" && schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status === "ACTIVE" ? (
-                          <button disabled={busyId === schoolDetail.id} onClick={() => void activateSchool(schoolDetail)} type="button">Activate school</button>
+                          <button disabled={busyId === schoolDetail.id} onClick={() => void activateSchool(schoolDetail)} type="button">
+                            {busyId === schoolDetail.id ? "Activating…" : "Activate school"}
+                          </button>
                         ) : null}
                         {schoolDetail.status === "ONBOARDING" && schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status !== "ACTIVE" ? (
                           <p className="console-onboarding-guidance">
@@ -1220,12 +1259,24 @@ export default function PlatformConsolePage() {
                           </p>
                         ) : null}
                         {schoolDetail.status === "ACTIVE" ? (
-                          <button className="console-danger-action" disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "suspend")} type="button">Suspend school</button>
+                          <button className="console-danger-action" disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "suspend")} type="button">
+                            {busyId === schoolDetail.id ? "Suspending…" : "Suspend school"}
+                          </button>
                         ) : null}
                         {schoolDetail.status === "SUSPENDED" ? (
-                          <button disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "reactivate")} type="button">Reactivate school</button>
+                          <button disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "reactivate")} type="button">
+                            {busyId === schoolDetail.id ? "Reactivating…" : "Reactivate school"}
+                          </button>
                         ) : null}
                         <a className="console-detail-link" href={`http://localhost:3003/s/${schoolDetail.slug}`} target="_blank" rel="noreferrer">Open public school</a>
+                        {schoolActionFeedback?.schoolId === schoolDetail.id ? (
+                          <p
+                            className={`console-school-action-feedback console-school-action-feedback-${schoolActionFeedback.tone}`}
+                            role={schoolActionFeedback.tone === "error" ? "alert" : "status"}
+                          >
+                            {schoolActionFeedback.message}
+                          </p>
+                        ) : null}
                       </div>
                     </article>
                   ) : null}

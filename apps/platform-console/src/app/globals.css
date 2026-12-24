@@ -276,6 +276,9 @@ button { font: inherit; }
 .console-row-actions button { min-height: 25px; padding: 0 7px; border: 1px solid var(--ss-border); border-radius: 4px; background: #f7fbfb; color: var(--ss-ocean-800); cursor: pointer; font-size: 8px; white-space: nowrap; }
 .console-row-actions button:hover { border-color: #a7d8db; background: var(--ss-turquoise-soft); }
 .console-row-actions .console-danger-action { border-color: #f0dfda; background: #fcf5f2; color: #986457; }
+.console-school-action-feedback { margin: 6px 0 0; color: var(--console-muted); font-size: 8px; line-height: 1.5; }
+.console-school-action-feedback-success { color: var(--ss-ocean-800); }
+.console-school-action-feedback-error { color: #905b4f; }
 .console-application-detail { margin-top: 14px; padding: 14px; border: 1px solid #d9e9e6; border-radius: 6px; background: linear-gradient(145deg, #fbfefd, #f5fbf8); }
 .console-application-detail .console-panel-heading h3 { margin: 5px 0 0; color: var(--ss-ocean-950); font-size: 14px; }
 .console-application-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; margin: 0 0 14px; }
@@ -433,6 +436,7 @@ button { font: inherit; }
   padding: 12px 15px;
   border-top: 1px solid var(--console-border);
 }
+.console-school-detail-actions .console-school-action-feedback { flex-basis: 100%; }
 .console-school-detail-actions button,
 .console-detail-link {
   min-height: 28px;
