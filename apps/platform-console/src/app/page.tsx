@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
+import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
@@ -40,6 +41,69 @@ type School = {
 
 type SchoolStatusFilter = "ALL" | School["status"];
 
+type SchoolDetail = Omit<School, "memberships"> & {
+  application: {
+    id: string;
+    status: string;
+    contactName: string;
+    contactEmail: string;
+    contactPhone: string;
+    registrationNumber: string | null;
+    reviewedAt: string | null;
+    createdAt: string;
+  } | null;
+  memberships: {
+    id: string;
+    email: string;
+    role: "SCHOOL_ADMIN" | "TEACHER" | "STUDENT" | "PARENT";
+    status: string;
+    createdAt: string;
+    acceptedAt: string | null;
+  }[];
+  students: {
+    id: string;
+    studentNumber: string | null;
+    firstName: string;
+    lastName: string;
+    loginMembership: { id: string; status: string; email: string | null } | null;
+    enrollments: {
+      academicYear: { name: string };
+      classArm: { name: string; grade: { name: string } };
+    }[];
+  }[];
+  academicYears: {
+    id: string;
+    name: string;
+    status: string;
+    startsOn: string;
+    endsOn: string;
+    terms: { id: string; name: string; order: number }[];
+  }[];
+  grades: { id: string; name: string; displayOrder: number }[];
+  classArms: {
+    id: string;
+    name: string;
+    grade: { name: string };
+    campus: { name: string };
+    academicYear: { name: string };
+  }[];
+  subjects: { id: string; name: string; code: string | null }[];
+  subjectOfferings: {
+    id: string;
+    subject: { name: string };
+    classArm: { name: string; grade: { name: string } };
+    term: { name: string; academicYear: { name: string } };
+  }[];
+  summary: {
+    teachers: number;
+    students: number;
+    parents: number;
+    campuses: number;
+    classArms: number;
+    subjectOfferings: number;
+  };
+};
+
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-NG", { dateStyle: "medium" }).format(new Date(value));
 }
@@ -59,6 +123,10 @@ export default function PlatformConsolePage() {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState("overview");
+  const [schoolDetail, setSchoolDetail] = useState<SchoolDetail | null>(null);
+  const [schoolDetailLoading, setSchoolDetailLoading] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -75,6 +143,7 @@ export default function PlatformConsolePage() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
+      setAccountMenuOpen(false);
       setError("");
       setNotice("");
       setLoading(Boolean(nextSession));
@@ -89,6 +158,16 @@ export default function PlatformConsolePage() {
       subscription.unsubscribe();
     };
   }, [supabase]);
+
+  useEffect(() => {
+    const syncSection = () => {
+      const section = window.location.hash.slice(1);
+      setActiveSection(["overview", "schools", "onboarding"].includes(section) ? section : "overview");
+    };
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    return () => window.removeEventListener("hashchange", syncSection);
+  }, []);
 
   const fetchDashboard = useCallback(async (accessToken: string) => {
     const [nextApplications, nextSchools] = await Promise.all([
@@ -256,6 +335,37 @@ export default function PlatformConsolePage() {
     }
   }
 
+  async function openSchool(school: School) {
+    if (!session) return;
+    setSchoolDetailLoading(true);
+    setError("");
+    try {
+      const detail = await apiRequest<SchoolDetail>(`/platform/schools/${school.id}`, session.access_token, { cache: "no-store" });
+      setSchoolDetail(detail);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not open this school.");
+    } finally {
+      setSchoolDetailLoading(false);
+    }
+  }
+
+  async function suspendOrReactivateSchool(school: School, action: "suspend" | "reactivate") {
+    if (!session) return;
+    setBusyId(school.id);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(`/platform/schools/${school.id}/${action}`, session.access_token, { method: "POST" });
+      setNotice(`${school.name} was ${action === "suspend" ? "suspended" : "reactivated"}.`);
+      await loadDashboard(session.access_token);
+      if (schoolDetail?.id === school.id) await openSchool(school);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : `Could not ${action} this school.`);
+    } finally {
+      setBusyId("");
+    }
+  }
+
   async function activateSchool(school: School) {
     if (!session) return;
     setBusyId(school.id);
@@ -305,29 +415,45 @@ export default function PlatformConsolePage() {
 
   return (
     <main className="console-shell">
-      <aside className="console-sidebar">
+      <aside className={`console-sidebar ${session ? "" : "console-sidebar-signed-out"}`}>
         <Link className="console-brand" href="/" aria-label="SmartSchools Platform Console">
           <span className="console-brand-mark brand-symbol" aria-hidden="true" />
           <span>smart<span>schools</span><small>PLATFORM CONSOLE</small></span>
         </Link>
-        <div className="console-nav-label">PLATFORM</div>
-        <nav className="console-nav" aria-label="Platform navigation">
-          <a className="console-nav-active" href="#overview"><span>◫</span> Overview</a>
-          <a href="#schools"><span>⌂</span> Schools</a>
-          <a href="#onboarding"><span>↗</span> Onboarding</a>
-        </nav>
+        {session ? (
+          <>
+            <div className="console-nav-label">PLATFORM</div>
+            <nav className="console-nav" aria-label="Platform navigation">
+              <a className={activeSection === "overview" ? "console-nav-active" : ""} href="#overview" onClick={() => setActiveSection("overview")}><span>◫</span> Overview</a>
+              <a className={activeSection === "schools" ? "console-nav-active" : ""} href="#schools" onClick={() => setActiveSection("schools")}><span>⌂</span> Schools <b>{schools.length}</b></a>
+              <a className={activeSection === "onboarding" ? "console-nav-active" : ""} href="#onboarding" onClick={() => setActiveSection("onboarding")}><span>↗</span> Onboarding <b>{applications.length}</b></a>
+            </nav>
+            <div className="console-sidebar-context">
+              <div className="console-sidebar-context-heading">
+                <span>Platform health</span>
+                <i />
+              </div>
+              <strong>All systems operational</strong>
+              <div className="console-sidebar-context-meta">
+                <span>Active</span><b>{activeSchools}</b>
+                <span>Pending</span><b>{applications.length}</b>
+              </div>
+            </div>
+          </>
+        ) : null}
         <div className="console-sidebar-bottom">
-          <div className="console-user">
-            <span className="console-user-avatar">SS</span>
-            <span>
-              <strong>{session?.user.email ?? "Platform team"}</strong>
-              <small>{session ? "Authenticated operator" : "Operator sign-in required"}</small>
-            </span>
-          </div>
           {session ? (
-            <button className="console-text-button" onClick={() => void handleSignOut()} type="button">Sign out</button>
+            <div className="console-user">
+              <span className="console-user-avatar">
+                {(session.user.email ?? "OP").slice(0, 2).toUpperCase()}
+              </span>
+              <span>
+                <strong>{session.user.email}</strong>
+                <small>Authenticated operator</small>
+              </span>
+            </div>
           ) : (
-            <Link href="https://smartschool-os-chi.vercel.app">← Back to SmartSchools</Link>
+            <Link className="console-back-link" href="http://localhost:3000">← Back to SmartSchools</Link>
           )}
         </div>
       </aside>
@@ -338,8 +464,30 @@ export default function PlatformConsolePage() {
           <div className="console-topbar-actions">
             <ThemeToggle />
             <span className="console-preview-chip"><i /> {session ? "Live records" : "Secure sign-in"}</span>
-            {session ? <button className="console-mobile-signout" onClick={() => void handleSignOut()} type="button">Sign out</button> : null}
-            {session ? <span className="console-top-avatar">SS</span> : null}
+            {session ? (
+              <div className="console-account">
+                <button
+                  aria-expanded={accountMenuOpen}
+                  aria-haspopup="menu"
+                  className="console-top-avatar console-account-button"
+                  onClick={() => setAccountMenuOpen((open) => !open)}
+                  type="button"
+                >
+                  {(session.user.email ?? "OP").slice(0, 2).toUpperCase()}
+                </button>
+                {accountMenuOpen ? (
+                  <div className="console-account-menu" role="menu">
+                    <div className="console-account-summary">
+                      <strong>Platform operator</strong>
+                      <span>{session.user.email}</span>
+                    </div>
+                    <button onClick={() => void handleSignOut()} role="menuitem" type="button">
+                      Sign out
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </header>
 
@@ -358,21 +506,28 @@ export default function PlatformConsolePage() {
               <p>Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to sign in.</p>
             </div>
           ) : authLoading ? (
-            <div className="console-notice" role="status"><span>…</span><p>Checking secure session…</p></div>
+            <LoadingScreen title="Checking secure session" message="Verifying your platform operator access…" compact />
           ) : !session ? (
-            <section className="console-panel console-auth-panel">
-              <span className="console-eyebrow">AUTHORIZED OPERATORS ONLY</span>
-              <h2>Sign in to the Platform Console</h2>
-              <p>Use your SmartSchools operator account. School accounts do not have platform access.</p>
-              <form className="console-auth-form" onSubmit={handleSignIn}>
-                <label>Email address<input autoComplete="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} /></label>
-                <label>Password<input autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
-                {error ? <p className="console-error" role="alert">{error}</p> : null}
-                <button className="console-primary-action" disabled={busyId === "sign-in"} type="submit">
-                  {busyId === "sign-in" ? "Signing in…" : "Sign in securely"}
-                </button>
-              </form>
-            </section>
+            <div className="console-auth-layout">
+              <section className="console-auth-intro">
+                <span className="console-eyebrow">SMARTSCHOOLS OPERATIONS</span>
+                <h2>Platform access</h2>
+                <p>Authorized operators review applications and activate schools across the SmartSchools network.</p>
+              </section>
+              <section className="console-panel console-auth-panel">
+                <span className="console-eyebrow">AUTHORIZED OPERATORS ONLY</span>
+                <h2>Sign in to continue</h2>
+                <p>Use your operator account. School administrator accounts do not have platform access.</p>
+                <form className="console-auth-form" onSubmit={handleSignIn}>
+                  <label>Email address<input autoComplete="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} /></label>
+                  <label>Password<input autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
+                  {error ? <p className="console-error" role="alert">{error}</p> : null}
+                  <button className="console-primary-action" disabled={busyId === "sign-in"} type="submit">
+                    {busyId === "sign-in" ? "Signing in…" : "Sign in securely"}
+                  </button>
+                </form>
+              </section>
+            </div>
           ) : (
             <>
               {error ? <div className="console-notice console-notice-error" role="alert"><span>!</span><p>{error}</p></div> : null}
@@ -411,8 +566,8 @@ export default function PlatformConsolePage() {
                     <span className="console-panel-count">{applications.length} pending</span>
                   </div>
                   {loading ? <p className="console-empty">Loading applications…</p> : applications.length ? (
-                    <div className="console-table-wrap">
-                      <table>
+                    <div className="console-table-wrap console-application-table-wrap">
+                      <table className="console-application-table">
                         <thead><tr><th>School</th><th>Applicant</th><th>Submitted</th><th>Review</th></tr></thead>
                         <tbody>
                           {applications.map((application) => (
@@ -420,10 +575,10 @@ export default function PlatformConsolePage() {
                               <td>
                                 <div className="console-school-name">
                                   <span className="console-school-avatar">{application.schoolName.slice(0, 2).toUpperCase()}</span>
-                                  <span><strong>{application.schoolName}</strong><small>{application.organisationName} · {application.firstCampusName}, {application.location} · {application.schoolType} · Admin: {application.administratorEmail}</small></span>
+                                  <span><strong>{application.schoolName}</strong><small>{application.organisationName} · {application.firstCampusName}, {application.location} · {application.schoolType}</small></span>
                                 </div>
                               </td>
-                              <td className="console-date">{application.contactEmail}</td>
+                              <td className="console-applicant-email">{application.contactEmail}</td>
                               <td className="console-date">{formatDate(application.createdAt)}</td>
                               <td>
                                 <div className="console-row-actions">
@@ -540,11 +695,18 @@ export default function PlatformConsolePage() {
                                 </td>
                                 <td>
                                   <div className="console-row-actions">
+                                    <button onClick={() => void openSchool(school)} type="button">View school</button>
                                     {administrator?.status === "INVITE_FAILED" || administrator?.status === "INVITE_PENDING" ? (
                                       <button disabled={busyId === school.id} onClick={() => void retryInvitation(school)} type="button">Send / retry invite</button>
                                     ) : null}
                                     {school.status === "ONBOARDING" && administrator?.status === "ACTIVE" ? (
                                       <button disabled={busyId === school.id} onClick={() => void activateSchool(school)} type="button">Activate</button>
+                                    ) : null}
+                                    {school.status === "ACTIVE" ? (
+                                      <button className="console-danger-action" disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "suspend")} type="button">Suspend</button>
+                                    ) : null}
+                                    {school.status === "SUSPENDED" ? (
+                                      <button disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "reactivate")} type="button">Reactivate</button>
                                     ) : null}
                                   </div>
                                 </td>
@@ -561,6 +723,88 @@ export default function PlatformConsolePage() {
                       ) : error ? "Schools could not be loaded." : "No schools have been provisioned yet."}
                     </p>
                   )}
+                  {schoolDetailLoading ? <p className="console-empty">Loading school records…</p> : null}
+                  {schoolDetail ? (
+                    <article className="console-school-detail" aria-labelledby="school-detail-heading">
+                      <div className="console-school-detail-header">
+                        <div className="console-school-detail-title">
+                          <span className="console-school-avatar">{schoolDetail.name.slice(0, 2).toUpperCase()}</span>
+                          <div>
+                            <span className="console-eyebrow">SCHOOL MANAGEMENT</span>
+                            <h3 id="school-detail-heading">{schoolDetail.name}</h3>
+                            <p>{schoolDetail.organisation.name} · {schoolDetail.location} · {schoolDetail.schoolCode}</p>
+                          </div>
+                        </div>
+                        <button className="console-text-button" onClick={() => setSchoolDetail(null)} type="button">Close</button>
+                      </div>
+
+                      <div className="console-school-detail-status">
+                        <span className={`console-status status-${schoolDetail.status.toLowerCase()}`}><i />{schoolDetail.status}</span>
+                        <span>{schoolDetail.discoverable ? "Public directory visible" : "Not publicly discoverable"}</span>
+                      </div>
+
+                      <div className="console-school-summary">
+                        <article><strong>{schoolDetail.summary.teachers}</strong><span>Teachers</span></article>
+                        <article><strong>{schoolDetail.summary.students}</strong><span>Students</span></article>
+                        <article><strong>{schoolDetail.summary.parents}</strong><span>Parents</span></article>
+                        <article><strong>{schoolDetail.summary.campuses}</strong><span>Campuses</span></article>
+                        <article><strong>{schoolDetail.summary.classArms}</strong><span>Class arms</span></article>
+                        <article><strong>{schoolDetail.summary.subjectOfferings}</strong><span>Offerings</span></article>
+                      </div>
+
+                      <div className="console-school-detail-grid">
+                        <section>
+                          <div className="console-panel-heading"><div><span className="console-eyebrow">PEOPLE</span><h3>People</h3></div></div>
+                          <div className="console-person-list">
+                            {schoolDetail.memberships.filter((membership) => membership.role !== "STUDENT").map((membership) => (
+                              <div className="console-person-row" key={membership.id}>
+                                <span className="console-person-avatar">{membership.email.slice(0, 2).toUpperCase()}</span>
+                                <div><strong>{membership.email}</strong><small>{membership.role.replaceAll("_", " ")}</small></div>
+                                <span className={`console-status status-${membership.status === "ACTIVE" ? "active" : "onboarding"}`}><i />{membership.status}</span>
+                              </div>
+                            ))}
+                            {schoolDetail.students.map((student) => (
+                              <div className="console-person-row" key={student.id}>
+                                <span className="console-person-avatar">{`${student.firstName[0] ?? ""}${student.lastName[0] ?? ""}`.toUpperCase()}</span>
+                                <div>
+                                  <strong>{student.firstName} {student.lastName}</strong>
+                                  <small>{student.studentNumber ? `Student · ${student.studentNumber}` : "Student"}{student.enrollments[0] ? ` · ${student.enrollments[0].academicYear.name} ${student.enrollments[0].classArm.grade.name} ${student.enrollments[0].classArm.name}` : ""}</small>
+                                </div>
+                                <span className={`console-status status-${student.loginMembership?.status === "ACTIVE" ? "active" : "onboarding"}`}><i />{student.loginMembership?.status ?? "NO LOGIN"}</span>
+                              </div>
+                            ))}
+                            {!schoolDetail.memberships.length && !schoolDetail.students.length ? <p className="console-empty">No people have been added yet.</p> : null}
+                          </div>
+                        </section>
+
+                        <section>
+                          <div className="console-panel-heading"><div><span className="console-eyebrow">ACADEMICS</span><h3>School structure</h3></div></div>
+                          <dl className="console-school-detail-list">
+                            <div><dt>Campuses</dt><dd>{schoolDetail.campuses.map((campus) => campus.name).join(", ") || "None"}</dd></div>
+                            <div><dt>Academic years</dt><dd>{schoolDetail.academicYears.map((year) => year.name).join(", ") || "None"}</dd></div>
+                            <div><dt>Class arms</dt><dd>{schoolDetail.classArms.map((arm) => `${arm.grade.name} ${arm.name}`).join(", ") || "None"}</dd></div>
+                            <div><dt>Subjects</dt><dd>{schoolDetail.subjects.map((subject) => subject.name).join(", ") || "None"}</dd></div>
+                          </dl>
+                        </section>
+                      </div>
+
+                      <div className="console-school-detail-actions">
+                        {schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status !== "ACTIVE" ? (
+                          <button disabled={busyId === schoolDetail.id} onClick={() => void retryInvitation(schoolDetail)} type="button">Send / retry administrator invite</button>
+                        ) : null}
+                        {schoolDetail.status === "ONBOARDING" ? (
+                          <button disabled={busyId === schoolDetail.id} onClick={() => void activateSchool(schoolDetail)} type="button">Activate school</button>
+                        ) : null}
+                        {schoolDetail.status === "ACTIVE" ? (
+                          <button className="console-danger-action" disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "suspend")} type="button">Suspend school</button>
+                        ) : null}
+                        {schoolDetail.status === "SUSPENDED" ? (
+                          <button disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "reactivate")} type="button">Reactivate school</button>
+                        ) : null}
+                        <a className="console-detail-link" href={`http://localhost:3003/s/${schoolDetail.slug}`} target="_blank" rel="noreferrer">Open public school</a>
+                      </div>
+                    </article>
+                  ) : null}
                   <p className="console-sample-caption">Only active, discoverable schools appear in the public directory.</p>
                 </section>
               </div>

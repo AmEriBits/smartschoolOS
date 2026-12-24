@@ -5,12 +5,13 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import type { AuthenticatedRequest } from "../../auth/authenticated-request";
 import { SupabaseAuthGuard } from "../../auth/supabase-auth.guard";
-import { CreateSchoolApplicationDto } from "./school-application.dto";
+import { CreateSchoolApplicationDto, SaveSchoolApplicationDraftDto } from "./school-application.dto";
 import { SchoolApplicationService } from "./school-application.service";
 
 @Controller("school-applications")
@@ -21,6 +22,20 @@ export class SchoolApplicationsController {
   @Post()
   submit(@Req() request: AuthenticatedRequest, @Body() input: CreateSchoolApplicationDto) {
     return this.applications.submitApplication(request.user, input);
+  }
+
+  @Put("draft")
+  saveDraft(@Req() request: AuthenticatedRequest, @Body() input: SaveSchoolApplicationDraftDto) {
+    return this.applications.saveDraft(request.user, input);
+  }
+
+  @Post(":id/submit-draft")
+  submitDraft(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() input: CreateSchoolApplicationDto,
+  ) {
+    return this.applications.submitDraftApplication(request.user, id, input);
   }
 
   @Get("mine")

@@ -48,6 +48,11 @@ export class PlatformSchoolsController {
     return this.applications.listPlatformSchools();
   }
 
+  @Get("schools/:id")
+  getSchool(@Param("id", new ParseUUIDPipe()) id: string) {
+    return this.applications.getPlatformSchoolDetail(id);
+  }
+
   @Post("schools/:id/invite-admin")
   inviteAdmin(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
     return this.applications.inviteAdministratorAgain(id, request.user);
@@ -56,5 +61,15 @@ export class PlatformSchoolsController {
   @Post("schools/:id/activate")
   activate(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
     return this.applications.activateSchool(id, request.user);
+  }
+
+  @Post("schools/:id/suspend")
+  suspend(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
+    return this.applications.suspendSchool(id, request.user);
+  }
+
+  @Post("schools/:id/reactivate")
+  reactivate(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
+    return this.applications.reactivateSchool(id, request.user);
   }
 }

@@ -37,6 +37,11 @@ export class CreateSchoolApplicationDto {
   @MaxLength(80)
   registrationNumber?: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(253)
+  officialDomain?: string;
+
   @IsString()
   @MinLength(2)
   @MaxLength(160)
@@ -57,6 +62,66 @@ export class RejectSchoolApplicationDto {
   @MinLength(3)
   @MaxLength(500)
   reason!: string;
+}
+
+export class SaveSchoolApplicationDraftDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  organisationName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  schoolName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  firstCampusName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  schoolAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  location?: string;
+
+  @IsOptional()
+  @IsIn(["Primary school", "Secondary school", "K–12 school", "Other"])
+  schoolType?: string;
+
+  @IsOptional()
+  @IsIn(["Private", "Public", "Faith-based", "Community/NGO", "Other"])
+  ownershipType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  registrationNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(253)
+  officialDomain?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  contactName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  contactPhone?: string;
+
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  administratorEmail?: string;
 }
 
 export class CreateOrganisationSchoolDto {

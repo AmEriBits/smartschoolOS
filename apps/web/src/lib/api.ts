@@ -15,9 +15,21 @@ export async function apiRequest<T>(
     ...options,
     headers,
   });
-  const payload = (await response.json()) as
-    | T
-    | { message?: string | string[] };
+  const text = await response.text();
+  let payload: T | { message?: string | string[] };
+  if (!text) {
+    payload = {} as T;
+  } else {
+    try {
+      payload = JSON.parse(text) as T | { message?: string | string[] };
+    } catch {
+      throw new Error(
+        response.ok
+          ? "The server returned an unreadable response. Please try again."
+          : `The server request failed (${response.status}).`,
+      );
+    }
+  }
 
   if (!response.ok) {
     const message =

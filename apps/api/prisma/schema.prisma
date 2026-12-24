@@ -9,9 +9,13 @@ datasource db {
 }
 
 enum SchoolApplicationStatus {
+  DRAFT
   PENDING_REVIEW
   APPROVED
   REJECTED
+  PROVISIONING
+  ACTIVE
+  EXPIRED
 }
 
 enum OrganisationMembershipRole {
@@ -89,6 +93,7 @@ model SchoolApplication {
   schoolType         String
   ownershipType      String
   registrationNumber String?
+  officialDomain     String?
   contactName        String
   contactPhone       String
   contactEmail       String
@@ -98,6 +103,7 @@ model SchoolApplication {
   reviewedAt         DateTime?
   reviewedByAuthId   String?                 @db.Uuid
   rejectionReason    String?
+  expiresAt          DateTime?
   schoolId           String?                 @unique @db.Uuid
   school             School?                 @relation(fields: [schoolId], references: [id])
   organisationId     String?                 @unique @db.Uuid

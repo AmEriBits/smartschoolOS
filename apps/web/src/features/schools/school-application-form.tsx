@@ -9,6 +9,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { LoadingScreen } from "@smartschools/ui/loading-screen";
 
 type SchoolApplication = {
   id: string;
@@ -21,10 +22,12 @@ type SchoolApplication = {
   contactPhone: string;
   ownershipType: string;
   registrationNumber: string | null;
+  officialDomain: string | null;
   location: string;
   schoolType: string;
-  status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  status: "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "PROVISIONING" | "ACTIVE" | "EXPIRED";
   rejectionReason: string | null;
+  expiresAt: string | null;
   school?: { slug: string; schoolCode: string; organisation: { slug: string } } | null;
 };
 
@@ -41,6 +44,7 @@ export function SchoolApplicationForm() {
   const [schoolType, setSchoolType] = useState("");
   const [ownershipType, setOwnershipType] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
+  const [officialDomain, setOfficialDomain] = useState("");
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [application, setApplication] = useState<SchoolApplication | null>(null);
@@ -52,6 +56,7 @@ export function SchoolApplicationForm() {
   const [authLoading, setAuthLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [verificationSent, setVerificationSent] = useState(false);
 
   useEffect(() => {
     if (!supabase) {
@@ -100,7 +105,23 @@ export function SchoolApplicationForm() {
       cache: "no-store",
     })
       .then((record) => {
-        if (active) setApplication(record);
+        if (active) {
+          setApplication(record);
+          if (record?.status === "DRAFT") {
+            setOrganisationName(record.organisationName);
+            setSchoolName(record.schoolName);
+            setFirstCampusName(record.firstCampusName);
+            setSchoolAddress(record.schoolAddress);
+            setLocation(record.location);
+            setSchoolType(record.schoolType);
+            setOwnershipType(record.ownershipType);
+            setRegistrationNumber(record.registrationNumber ?? "");
+            setOfficialDomain(record.officialDomain ?? "");
+            setContactName(record.contactName);
+            setContactPhone(record.contactPhone);
+            setAdministratorEmail(record.administratorEmail);
+          }
+        }
       })
       .catch((requestError: unknown) => {
         if (active) {
@@ -129,6 +150,7 @@ export function SchoolApplicationForm() {
         });
         if (authError) throw authError;
         if (!data.session) {
+          setVerificationSent(true);
           setMessage("Check your email to verify your account, then return here to continue.");
         } else {
           setSession(data.session);
@@ -192,6 +214,40 @@ export function SchoolApplicationForm() {
     }
   }
 
+  async function handleDraftSave() {
+    if (!session) return;
+
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const saved = await apiRequest<SchoolApplication>("/school-applications/draft", {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({
+          organisationName,
+          schoolName,
+          firstCampusName,
+          schoolAddress,
+          location,
+          schoolType,
+          ownershipType,
+          registrationNumber: registrationNumber.trim() || undefined,
+          officialDomain: officialDomain.trim() || undefined,
+          contactName,
+          contactPhone,
+          administratorEmail: administratorEmail ?? session.user.email ?? "",
+        }),
+      });
+      setApplication(saved);
+      setMessage("Draft saved. It will remain available for 30 days.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not save the draft.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleApplicationSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session) return;
@@ -200,7 +256,9 @@ export function SchoolApplicationForm() {
     setError("");
     setMessage("");
     try {
-      const submitted = await apiRequest<SchoolApplication>("/school-applications", {
+      const submitted = await apiRequest<SchoolApplication>(
+        application?.status === "DRAFT" ? `/school-applications/${application.id}/submit-draft` : "/school-applications",
+        {
         method: "POST",
         headers: { Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({
@@ -212,11 +270,13 @@ export function SchoolApplicationForm() {
           schoolType,
           ownershipType,
           registrationNumber: registrationNumber.trim() || undefined,
+          officialDomain: officialDomain.trim() || undefined,
           contactName,
           contactPhone,
           administratorEmail: administratorEmail ?? session.user.email ?? "",
         }),
-      });
+        },
+      );
       setApplication(submitted);
       setMessage("Your application has been submitted for platform review.");
     } catch (requestError) {
@@ -236,14 +296,43 @@ export function SchoolApplicationForm() {
     }
   }
 
+  const currentStep = application?.status === "ACTIVE"
+    ? 3
+    : application && application.status !== "DRAFT"
+      ? 2
+      : !session && verificationSent
+        ? 2
+        : 1;
+
+  const stepDescription =
+    currentStep === 1
+      ? "Step 1 of 3 — add the school details and representative information."
+      : currentStep === 2
+        ? "Step 2 of 3 — verify the account and complete platform review."
+        : "Step 3 of 3 — configure campuses, academics and subject offerings.";
+
   return (
     <div className="onboarding-layout">
       <div className="onboarding-form-card">
         <div className="onboarding-steps" aria-label="Onboarding progress">
-          <span className="onboarding-step-active"><i>1</i> School details</span>
-          <span><i>2</i> Verify & invite</span>
-          <span><i>3</i> Set up academics</span>
+          {[1, 2, 3].map((step) => (
+            <span
+              aria-current={step === currentStep ? "step" : undefined}
+              className={
+                step === currentStep
+                  ? "onboarding-step-active"
+                  : step < currentStep
+                    ? "onboarding-step-complete"
+                    : ""
+              }
+              key={step}
+            >
+              <i>{step < currentStep ? "✓" : step}</i>
+              {step === 1 ? "School details" : step === 2 ? "Verify & invite" : "Set up academics"}
+            </span>
+          ))}
         </div>
+        <p className="onboarding-step-status" role="status">{stepDescription}</p>
 
         {!supabase ? (
           <div className="onboarding-confirmation">
@@ -255,10 +344,7 @@ export function SchoolApplicationForm() {
             </p>
           </div>
         ) : authLoading ? (
-          <div className="onboarding-confirmation" role="status">
-            <p className="eyebrow">Checking account</p>
-            <h2>Loading your secure session…</h2>
-          </div>
+          <LoadingScreen title="Checking your account" message="Loading your secure session…" compact />
         ) : passwordRecovery ? (
           <div className="onboarding-confirmation">
             <p className="eyebrow">Secure your account</p>
@@ -276,12 +362,21 @@ export function SchoolApplicationForm() {
                 />
               </label>
               {error ? <div className="onboarding-message onboarding-error" role="alert">{error}</div> : null}
+              {message ? <div className="onboarding-message onboarding-success">{message}</div> : null}
+              <button
+                className="onboarding-back"
+                disabled={busy}
+                onClick={() => void handleDraftSave()}
+                type="button"
+              >
+                Save draft
+              </button>
               <button className="button button-dark onboarding-submit" disabled={busy} type="submit">
                 {busy ? "Updating…" : "Update password"}
               </button>
             </form>
           </div>
-        ) : session && application ? (
+        ) : session && application && application.status !== "DRAFT" ? (
           <div className="onboarding-confirmation" role="status">
             <span className="confirmation-icon">
               {application.status === "REJECTED" ? "!" : "✓"}
@@ -293,7 +388,15 @@ export function SchoolApplicationForm() {
                 ? "Your application is in review."
                 : application.status === "APPROVED"
                   ? "Your organisation has been approved."
-                  : "Your application needs an update."}
+                  : application.status === "PROVISIONING"
+                    ? "Your school is being provisioned."
+                    : application.status === "ACTIVE"
+                      ? "Your school is active."
+                      : application.status === "EXPIRED"
+                        ? "Your application has expired."
+                        : application.status === "REJECTED"
+                          ? "Your application was not approved."
+                          : "Your application is saved."}
             </h2>
             <p>
               {application.status === "PENDING_REVIEW"
@@ -302,7 +405,13 @@ export function SchoolApplicationForm() {
                   ? application.administratorEmail.toLowerCase() === session?.user.email?.toLowerCase()
                     ? "Your verified account manages the organisation and is the first school administrator. The school remains private until the platform activates it."
                     : `Your verified account manages the organisation. The first school administrator invitation is for ${application.administratorEmail}. The school remains private until setup is complete and the platform activates it.`
-                  : application.rejectionReason || "Contact the SmartSchools team if you need more information."}
+                  : application.status === "PROVISIONING"
+                    ? "Your organisation and first school are being provisioned."
+                    : application.status === "ACTIVE"
+                      ? "Your school is active and available through its private workspace and public directory where configured."
+                      : application.status === "EXPIRED"
+                        ? "This application is no longer active. Submit a new application if you still want to proceed."
+                        : application.rejectionReason || "Contact the SmartSchools team if you need more information."}
             </p>
             <div className="preview-record">
               <span>Organisation</span><strong>{application.organisationName}</strong>
@@ -313,6 +422,7 @@ export function SchoolApplicationForm() {
               <span>School type</span><strong>{application.schoolType}</strong>
               <span>Ownership</span><strong>{application.ownershipType}</strong>
               {application.registrationNumber ? <><span>Registration number</span><strong>{application.registrationNumber}</strong></> : null}
+              {application.officialDomain ? <><span>Official domain</span><strong>{application.officialDomain}</strong></> : null}
               <span>Representative</span><strong>{application.contactName} · {application.contactPhone}</strong>
               <span>Application ID</span><strong>{application.id}</strong>
               {application.school ? (
@@ -443,6 +553,17 @@ export function SchoolApplicationForm() {
                 value={registrationNumber}
               />
             </label>
+            <label>
+              Official website domain (optional)
+              <input
+                autoCapitalize="none"
+                maxLength={253}
+                onChange={(event) => setOfficialDomain(event.target.value)}
+                placeholder="e.g. greenfield.edu"
+                type="text"
+                value={officialDomain}
+              />
+            </label>
             <div className="onboarding-field-row">
               <label>
                 Representative name
@@ -482,6 +603,15 @@ export function SchoolApplicationForm() {
               />
             </label>
             {error ? <div className="onboarding-message onboarding-error" role="alert">{error}</div> : null}
+            {message ? <div className="onboarding-message onboarding-success" role="status">{message}</div> : null}
+            <button
+              className="onboarding-back"
+              disabled={busy}
+              onClick={() => void handleDraftSave()}
+              type="button"
+            >
+              Save draft
+            </button>
             <button className="button button-dark onboarding-submit" disabled={busy} type="submit">
               {busy ? "Submitting…" : "Submit school application"} <span aria-hidden="true">→</span>
             </button>

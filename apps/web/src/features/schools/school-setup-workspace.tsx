@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
+import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -96,7 +97,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
     return <SetupMessage title="Sign-in is not configured" message="Set the public Supabase URL and publishable key for this app before using school setup." />;
   }
   if (authLoading || loading && !setup) {
-    return <SetupMessage title="Loading school setup" message="Checking your administrator access…" />;
+    return <LoadingScreen title="Loading school setup" message="Checking your administrator access…" compact />;
   }
   if (!session) {
     return <SetupMessage title="Sign in to continue" message="School setup is only available to an active administrator of this school.">
@@ -117,7 +118,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
     <main className="school-setup-page">
       <header className="school-setup-header">
         <div>
-          <Link className="setup-back-link" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin`}>← Administrator access</Link>
+          <Link className="setup-back-link" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/dashboard`}>← Administrator overview</Link>
           <p className="setup-eyebrow">SCHOOL ADMINISTRATOR · SCHOOL FOUNDATION</p>
           <h1>Set up {setup.school.name}</h1>
           <p className="setup-intro">Add the structure your school will use for classes, curriculum and teaching.</p>

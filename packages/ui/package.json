@@ -17,6 +17,10 @@
       "types": "./dist/theme-toggle.d.ts",
       "default": "./dist/theme-toggle.js"
     },
+    "./loading-screen": {
+      "types": "./dist/loading-screen.d.ts",
+      "default": "./dist/loading-screen.js"
+    },
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

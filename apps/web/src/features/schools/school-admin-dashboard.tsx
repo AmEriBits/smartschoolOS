@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
+import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
@@ -100,7 +101,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
     return <DashboardMessage title="Sign-in is not configured" message="Set the public Supabase URL and publishable key for this app before opening the school dashboard." />;
   }
   if (authLoading || loading && !dashboard) {
-    return <DashboardMessage title="Loading your dashboard" message="Checking your administrator access…" />;
+    return <LoadingScreen title="Loading your dashboard" message="Checking your administrator access…" compact />;
   }
   if (!session) {
     return (

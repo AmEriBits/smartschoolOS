@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
+import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -378,7 +379,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
     return <PeopleMessage title="Sign-in is not configured" message="Set the public Supabase URL and publishable key for this app before managing school people." />;
   }
   if (authLoading || loading && !people) {
-    return <PeopleMessage title="Loading people and classes" message="Checking your administrator access…" />;
+    return <LoadingScreen title="Loading people and classes" message="Checking your administrator access…" compact />;
   }
   if (!session) {
     return (
