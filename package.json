@@ -12,13 +12,19 @@
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:mobile": "playwright test --project=mobile",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.5",
     "tailwindcss": "^4.3.5",
-    "turbo": "^2.5.8"
+    "turbo": "^2.5.8",
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "prisma@6.19.3": true,

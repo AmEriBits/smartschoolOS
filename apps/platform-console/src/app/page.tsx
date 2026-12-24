@@ -132,8 +132,17 @@ export default function PlatformConsolePage() {
     if (!supabase) return;
 
     let active = true;
+    let settled = false;
+    const timeout = window.setTimeout(() => {
+      if (!active || settled) return;
+      settled = true;
+      setSession(null);
+      setAuthLoading(false);
+    }, 5000);
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
+      settled = true;
+      window.clearTimeout(timeout);
       if (sessionError) setError(sessionError.message);
       setSession(data.session);
       setAuthLoading(false);
@@ -155,6 +164,7 @@ export default function PlatformConsolePage() {
 
     return () => {
       active = false;
+      window.clearTimeout(timeout);
       subscription.unsubscribe();
     };
   }, [supabase]);
