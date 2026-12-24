@@ -46,7 +46,7 @@ Create the first platform operator by signing that person up in Supabase Auth, t
 npm run db:seed-operator --workspace=@smartschools/api
 ```
 
-Only seeded, active operator accounts can review or provision schools. Approval creates a private onboarding tenant. The first administrator is either assigned from the verified applicant account or invited to the administrator email entered on the application. The tenant becomes publicly discoverable only after its administrator accepts access and an operator activates the school.
+Only seeded, active operator accounts can review or provision applications. Approval creates a private organisation, its first school, and its first campus. The verified applicant becomes an organisation administrator; the first school administrator is assigned from that account or invited to the administrator email entered on the application. The school becomes publicly discoverable only after its administrator accepts access and an operator activates it.
 
 ## Product direction
 
@@ -81,8 +81,8 @@ Keep student models evidence-based and appropriately scoped; AI recommendations 
 
 - `/schools` lists active, discoverable schools from the API; `/s/[schoolSlug]` is the school-branded workspace chooser.
 - `/schools/new` requires a verified Supabase account and persists a school application in PostgreSQL.
-- The Platform Console reviews applications, provisions private tenants, records audit events, invites the first administrator, retries failed invitations, and activates schools.
-- Public school discovery returns only active, discoverable tenants. Invited administrators can reach a private workspace through their invitation link without exposing that school in the public directory.
+- The Platform Console reviews applications, provisions organisations, schools, and campuses, records audit events, invites the first school administrator, retries failed invitations, and activates schools.
+- Public school discovery returns only active, discoverable schools. Invited administrators can reach a private workspace through their invitation link without exposing that school in the public directory.
 - A school UUID is an internal identifier. A public slug or school code helps find the school but is never a password. Authentication must verify the user's active school membership and role after school selection.
 - Workspace choices include school administrator, teacher, student and parent/guardian. Transport access is enabled per school rather than shown as a universal role.
 - The Platform Console UI requires Supabase sign-in, and all platform data/actions are separately protected by the API’s operator allowlist.
@@ -126,7 +126,11 @@ The Next.js website and school entry (`apps/web`) are deployed at [smartschool-o
 
 The Platform Console (`apps/platform-console`) runs locally at `http://localhost:3002` and is not deployed. Deploy it only after setting its public API/Auth variables and confirming the API’s operator allowlist and CORS configuration.
 
-The NestJS API (`apps/api`) is deployed separately at [smartschools-api.vercel.app](https://smartschools-api.vercel.app), with `apps/api` as its Root Directory and GitHub deployments enabled from `main`. Configure `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `WEB_ORIGIN` in its production environment. Use the Supabase pooler URL for `DATABASE_URL` and a direct or session-pooler URL for `DIRECT_URL`; apply migrations from a trusted environment with `npm run db:deploy --workspace=@smartschools/api`. Do not use the development credentials in `.env.example` in production.
+The NestJS API (`apps/api`) is deployed separately at [smartschools-api.vercel.app](https://smartschools-api.vercel.app), with `apps/api` as its Root Directory and GitHub deployments enabled from `main`. Configure `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `WEB_ORIGIN`, and a long random `CRON_SECRET` in its production environment. Use the Supabase transaction pooler URL for `DATABASE_URL` and a direct or session-pooler URL for `DIRECT_URL`; apply migrations from a trusted environment with `npm run db:deploy --workspace=@smartschools/api`. The daily Vercel schedule expires stale invitations; invitation acceptance also checks expiry immediately. Do not use the development credentials in `.env.example` in production.
+
+### Local invitation verification
+
+Before deploying invitation changes, run the local Supabase Auth + Mailpit delivery check and the isolated PostgreSQL lifecycle/tenant checks. See [Local invitation verification](docs/development/local-invitation-verification.md) for setup and commands. These checks do not send real email or use production data.
 
 ## Suggested delivery order
 

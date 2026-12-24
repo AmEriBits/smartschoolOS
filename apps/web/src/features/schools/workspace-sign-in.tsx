@@ -73,8 +73,12 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
     let active = true;
 
     void apiRequest<MembershipAccess>(
-      `/schools/${encodeURIComponent(schoolSlug)}/access/${workspace.id}`,
-      { headers: { Authorization: `Bearer ${session.access_token}` } },
+      "/invitations/accept",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ schoolSlug, role: workspace.id }),
+      },
     )
       .then((result) => {
         if (active) setAccess(result);
@@ -214,6 +218,13 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
             <div className="admin-access-actions">
               <Link className="button button-dark" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/student/dashboard`}>
                 Open student workspace <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          ) : null}
+          {workspace.id === "parent" && !access.activationRequired ? (
+            <div className="admin-access-actions">
+              <Link className="button button-dark" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/parent/dashboard`}>
+                Open family workspace <span aria-hidden="true">→</span>
               </Link>
             </div>
           ) : null}

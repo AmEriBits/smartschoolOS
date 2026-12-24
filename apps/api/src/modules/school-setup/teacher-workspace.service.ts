@@ -6,7 +6,6 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
-  SchoolMembershipRole,
   SchoolMembershipStatus,
   SchoolStatus,
   TeacherClassworkStatus,
@@ -255,8 +254,15 @@ export class TeacherWorkspaceService {
       where: {
         schoolId: school.id,
         authUserId: user.id,
-        role: SchoolMembershipRole.TEACHER,
         status: SchoolMembershipStatus.ACTIVE,
+        roleAssignments: {
+          some: {
+            role: {
+              code: "TEACHER",
+              permissions: { some: { permission: { code: "teaching.workspace.access" } } },
+            },
+          },
+        },
       },
       select: { id: true, email: true },
     });

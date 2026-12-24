@@ -12,11 +12,20 @@ import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type SchoolApplication = {
   id: string;
+  organisationName: string;
   schoolName: string;
+  firstCampusName: string;
+  schoolAddress: string;
   administratorEmail: string;
+  contactName: string;
+  contactPhone: string;
+  ownershipType: string;
+  registrationNumber: string | null;
+  location: string;
+  schoolType: string;
   status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
   rejectionReason: string | null;
-  school?: { slug: string; schoolCode: string } | null;
+  school?: { slug: string; schoolCode: string; organisation: { slug: string } } | null;
 };
 
 export function SchoolApplicationForm() {
@@ -24,9 +33,16 @@ export function SchoolApplicationForm() {
   const [session, setSession] = useState<Session | null>(null);
   const [authMode, setAuthMode] = useState<"sign-up" | "sign-in">("sign-up");
   const [passwordRecovery, setPasswordRecovery] = useState(false);
+  const [organisationName, setOrganisationName] = useState("");
   const [schoolName, setSchoolName] = useState("");
+  const [firstCampusName, setFirstCampusName] = useState("Main Campus");
+  const [schoolAddress, setSchoolAddress] = useState("");
   const [location, setLocation] = useState("");
   const [schoolType, setSchoolType] = useState("");
+  const [ownershipType, setOwnershipType] = useState("");
+  const [registrationNumber, setRegistrationNumber] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
   const [application, setApplication] = useState<SchoolApplication | null>(null);
   const [email, setEmail] = useState("");
   const [administratorEmail, setAdministratorEmail] = useState<string | null>(null);
@@ -188,9 +204,16 @@ export function SchoolApplicationForm() {
         method: "POST",
         headers: { Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({
+          organisationName,
           schoolName,
+          firstCampusName,
+          schoolAddress,
           location,
           schoolType,
+          ownershipType,
+          registrationNumber: registrationNumber.trim() || undefined,
+          contactName,
+          contactPhone,
           administratorEmail: administratorEmail ?? session.user.email ?? "",
         }),
       });
@@ -269,20 +292,28 @@ export function SchoolApplicationForm() {
               {application.status === "PENDING_REVIEW"
                 ? "Your application is in review."
                 : application.status === "APPROVED"
-                  ? "Your school has been approved."
+                  ? "Your organisation has been approved."
                   : "Your application needs an update."}
             </h2>
             <p>
               {application.status === "PENDING_REVIEW"
-                ? "The SmartSchools team will review your school details. Approval starts onboarding and sends an invitation to the first school administrator."
+                ? "The SmartSchools team will review your organisation and first school. Approval starts onboarding and invites the first school administrator."
                 : application.status === "APPROVED"
                   ? application.administratorEmail.toLowerCase() === session?.user.email?.toLowerCase()
-                    ? "Your verified account is the first school administrator. The school remains private until the platform activates it."
-                    : `The platform team will coordinate the first administrator invitation for ${application.administratorEmail}. The school remains private until setup is complete and the platform activates it.`
+                    ? "Your verified account manages the organisation and is the first school administrator. The school remains private until the platform activates it."
+                    : `Your verified account manages the organisation. The first school administrator invitation is for ${application.administratorEmail}. The school remains private until setup is complete and the platform activates it.`
                   : application.rejectionReason || "Contact the SmartSchools team if you need more information."}
             </p>
             <div className="preview-record">
+              <span>Organisation</span><strong>{application.organisationName}</strong>
               <span>School</span><strong>{application.schoolName}</strong>
+              <span>First campus</span><strong>{application.firstCampusName}</strong>
+              <span>Address</span><strong>{application.schoolAddress}</strong>
+              <span>Location</span><strong>{application.location}</strong>
+              <span>School type</span><strong>{application.schoolType}</strong>
+              <span>Ownership</span><strong>{application.ownershipType}</strong>
+              {application.registrationNumber ? <><span>Registration number</span><strong>{application.registrationNumber}</strong></> : null}
+              <span>Representative</span><strong>{application.contactName} · {application.contactPhone}</strong>
               <span>Application ID</span><strong>{application.id}</strong>
               {application.school ? (
                 <>
@@ -290,15 +321,15 @@ export function SchoolApplicationForm() {
                 </>
               ) : null}
             </div>
-            {application.school &&
-            application.status === "APPROVED" &&
-            application.administratorEmail.toLowerCase() === session?.user.email?.toLowerCase() ? (
-              <Link
-                className="button button-dark"
-                href={`/s/${application.school.slug}/workspace/school-admin`}
-              >
-                Open school admin workspace
-              </Link>
+            {application.school && application.status === "APPROVED" ? (
+              <div className="onboarding-actions">
+                <Link className="button button-dark" href={`/organisations/${application.school.organisation.slug}`}>
+                  Manage organisation
+                </Link>
+                <Link className="text-link" href={`/s/${application.school.slug}/workspace/school-admin`}>
+                  Open school workspace <span aria-hidden="true">↗</span>
+                </Link>
+              </div>
             ) : null}
             <button
               className="button button-dark"
@@ -311,15 +342,26 @@ export function SchoolApplicationForm() {
         ) : session ? (
           <form className="onboarding-form" onSubmit={handleApplicationSubmit}>
             <p className="eyebrow">Start with the basics</p>
-            <h2>Tell us about your school.</h2>
+            <h2>Tell us about your organisation and school.</h2>
             <p className="onboarding-intro">
               Signed in as <strong>{session.user.email}</strong>. Your verified account
-              will be the contact for this application.
+              will manage the organisation after approval. A school can have multiple campuses.
             </p>
             <label>
-              School name
+              Organisation name
               <input
                 autoComplete="organization"
+                onChange={(event) => setOrganisationName(event.target.value)}
+                placeholder="e.g. Greenfield Education Group"
+                maxLength={160}
+                required
+                value={organisationName}
+              />
+            </label>
+            <label>
+              First school name
+              <input
+                autoComplete="organization-title"
                 onChange={(event) => setSchoolName(event.target.value)}
                 placeholder="e.g. Greenfield Academy"
                 maxLength={160}
@@ -329,29 +371,103 @@ export function SchoolApplicationForm() {
             </label>
             <div className="onboarding-field-row">
               <label>
+                First campus name
+                <input
+                  onChange={(event) => setFirstCampusName(event.target.value)}
+                  placeholder="e.g. Main Campus"
+                  maxLength={160}
+                  required
+                  value={firstCampusName}
+                />
+              </label>
+              <label>
                 City or town
                 <input
                   autoComplete="address-level2"
                   onChange={(event) => setLocation(event.target.value)}
-                  placeholder="e.g. Ikeja, Lagos"
+                  placeholder="e.g. Abuja"
                   maxLength={160}
                   required
                   value={location}
                 />
               </label>
+            </div>
+            <label>
+              School street address
+              <input
+                autoComplete="street-address"
+                onChange={(event) => setSchoolAddress(event.target.value)}
+                placeholder="Street, district or neighbourhood"
+                maxLength={240}
+                minLength={5}
+                required
+                value={schoolAddress}
+              />
+            </label>
+            <label>
+              School type
+              <select
+                onChange={(event) => setSchoolType(event.target.value)}
+                required
+                value={schoolType}
+              >
+                <option value="">Select type</option>
+                <option>Primary school</option>
+                <option>Secondary school</option>
+                <option>K–12 school</option>
+                <option>Other</option>
+              </select>
+            </label>
+            <label>
+              Ownership
+              <select
+                onChange={(event) => setOwnershipType(event.target.value)}
+                required
+                value={ownershipType}
+              >
+                <option value="">Select ownership</option>
+                <option>Private</option>
+                <option>Public</option>
+                <option>Faith-based</option>
+                <option>Community/NGO</option>
+                <option>Other</option>
+              </select>
+            </label>
+            <label>
+              Registration number (optional)
+              <input
+                autoComplete="off"
+                maxLength={80}
+                onChange={(event) => setRegistrationNumber(event.target.value)}
+                placeholder="Official school or organisation registration"
+                value={registrationNumber}
+              />
+            </label>
+            <div className="onboarding-field-row">
               <label>
-                School type
-                <select
-                  onChange={(event) => setSchoolType(event.target.value)}
+                Representative name
+                <input
+                  autoComplete="name"
+                  onChange={(event) => setContactName(event.target.value)}
+                  maxLength={160}
+                  minLength={2}
                   required
-                  value={schoolType}
-                >
-                  <option value="">Select type</option>
-                  <option>Primary school</option>
-                  <option>Secondary school</option>
-                  <option>K–12 school</option>
-                  <option>School group</option>
-                </select>
+                  value={contactName}
+                />
+              </label>
+              <label>
+                Contact phone
+                <input
+                  autoComplete="tel"
+                  inputMode="tel"
+                  onChange={(event) => setContactPhone(event.target.value)}
+                  maxLength={32}
+                  minLength={7}
+                  placeholder="+234 …"
+                  required
+                  type="tel"
+                  value={contactPhone}
+                />
               </label>
             </div>
             <label>

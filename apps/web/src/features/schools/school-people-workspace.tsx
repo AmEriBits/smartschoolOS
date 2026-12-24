@@ -14,6 +14,14 @@ type PeopleData = {
     email: string;
     status: string;
     createdAt: string;
+    invitations: { id: string; status: string; expiresAt: string }[];
+  }[];
+  guardians: {
+    id: string;
+    email: string;
+    status: string;
+    guardianRelationships: { id: string; status: string; relationship: string; student: { firstName: string; lastName: string } }[];
+    invitations: { id: string; status: string; expiresAt: string }[];
   }[];
   students: {
     id: string;
@@ -96,6 +104,36 @@ function teacherStatus(status: string) {
   return status.replaceAll("_", " ").toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
+function parseCsv(text: string) {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let value = "";
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '"') {
+      if (quoted && text[index + 1] === '"') { value += '"'; index += 1; }
+      else quoted = !quoted;
+    } else if (character === "," && !quoted) {
+      row.push(value.trim()); value = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && text[index + 1] === "\n") index += 1;
+      row.push(value.trim()); value = "";
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+    } else value += character;
+  }
+  row.push(value.trim());
+  if (row.some(Boolean)) rows.push(row);
+  if (quoted) throw new Error("The CSV has an unclosed quoted value.");
+  if (rows.length < 2) throw new Error("Add a header row and at least one record to the CSV.");
+  const headers = rows[0].map((header) => header.replace(/^\uFEFF/, "").toLowerCase());
+  return rows.slice(1).map((cells, index) => {
+    if (cells.length !== headers.length) throw new Error(`CSV row ${index + 2} has a different number of columns from the header.`);
+    return Object.fromEntries(headers.map((header, cellIndex) => [header, cells[cellIndex]]));
+  });
+}
+
 export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const [session, setSession] = useState<Session | null>(null);
@@ -106,6 +144,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [issuedCredentials, setIssuedCredentials] = useState<StudentCredentials | null>(null);
+  const [importType, setImportType] = useState<"students" | "teachers">("students");
 
   const loadPeople = useCallback(async (accessToken: string) => {
     setLoading(true);
@@ -151,7 +190,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
   async function mutate(
     path: string,
-    payload: Record<string, string>,
+    payload: Record<string, unknown>,
     label: string,
     form?: HTMLFormElement,
   ) {
@@ -182,6 +221,22 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
     void mutate("teachers", { email }, "Teacher invitation sent", form);
   }
 
+  function inviteGuardian(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const permissions = Object.fromEntries(
+      ["academic", "attendance", "finance", "communication", "consent", "emergencyContact", "pickup"]
+        .map((key) => [key, data.get(key) === "on"]),
+    );
+    void mutate("guardians", {
+      email: String(data.get("email") ?? ""),
+      studentId: String(data.get("studentId") ?? ""),
+      relationship: String(data.get("relationship") ?? ""),
+      permissions,
+    }, "Guardian invitation sent", form);
+  }
+
   function createStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -202,6 +257,49 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
       teacherMembershipId: String(data.get("teacherMembershipId") ?? ""),
       subjectOfferingId: String(data.get("subjectOfferingId") ?? ""),
     }, "Teacher assigned", form);
+  }
+
+  async function importCsv(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const file = data.get("file");
+    if (!(file instanceof File) || !file.size) { setError("Choose a CSV file to import."); return; }
+    setBusy("People imported");
+    setError("");
+    setNotice("");
+    try {
+      const records = parseCsv(await file.text());
+      if (records.length > 50) throw new Error("Import up to 50 records at a time.");
+      const rows = importType === "students"
+        ? records.map((record) => ({
+            firstName: record.firstname ?? record["first name"] ?? "",
+            lastName: record.lastname ?? record["last name"] ?? "",
+            studentNumber: record.studentnumber ?? record["student number"] ?? "",
+            classArmId: String(data.get("classArmId") ?? ""),
+          }))
+        : records.map((record) => ({ email: record.email ?? "" }));
+      const result = await apiRequest<{ imported: number; invitations?: { status: string; email: string; error?: string }[] }>(
+        `/schools/${encodeURIComponent(schoolSlug)}/people/import`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ type: importType, rows }),
+        },
+      );
+      const failedInvites = result.invitations?.filter((invite) => invite.status === "INVITE_FAILED") ?? [];
+      setNotice(failedInvites.length
+        ? `Imported ${result.imported} teachers. ${failedInvites.length} invitations need retry.`
+        : `Imported ${result.imported} ${importType}.`);
+      if (failedInvites.length) setError(failedInvites.map((invite) => `${invite.email}: ${invite.error ?? "Invitation failed"}`).join(" "));
+      form.reset();
+      await loadPeople(session.access_token);
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : "Could not import this CSV.");
+    } finally {
+      setBusy("");
+    }
   }
 
   async function removeAssignment(assignmentId: string) {
@@ -348,7 +446,17 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
       <div className="setup-grid school-people-forms">
         <section className="setup-card">
-          <div className="setup-card-heading"><span>01</span><div><h2>Invite a teacher</h2><p>Send a secure sign-in invitation to a teacher.</p></div></div>
+          <div className="setup-card-heading"><span>01</span><div><h2>Import people from CSV</h2><p>Upload up to 50 student or teacher records at a time.</p></div></div>
+          <form onSubmit={importCsv}>
+            <label>Record type<select value={importType} onChange={(event) => setImportType(event.target.value as "students" | "teachers")}><option value="students">Students</option><option value="teachers">Teachers</option></select></label>
+            {importType === "students" ? <label>Class group<select name="classArmId" required defaultValue=""><option value="" disabled>Select a class group</option>{people.classArms.map((arm) => <option key={arm.id} value={arm.id}>{arm.grade.name} {arm.name} · {arm.academicYear.name}</option>)}</select></label> : null}
+            <label>CSV file<input accept=".csv,text/csv" name="file" required type="file" /></label>
+            <p className="people-form-note">Student columns: firstName, lastName, studentNumber (optional). Teacher column: email. Student rows are imported atomically; teacher invitation delivery is reported per row.</p>
+            <button className="setup-button" disabled={busy === "People imported" || (importType === "students" && !people.classArms.length)} type="submit">{busy === "People imported" ? "Importing…" : "Import CSV"}</button>
+          </form>
+        </section>
+        <section className="setup-card">
+          <div className="setup-card-heading"><span>02</span><div><h2>Invite a teacher</h2><p>Send a secure sign-in invitation to a teacher.</p></div></div>
           <form onSubmit={inviteTeacher}>
             <label>Teacher email<input name="email" type="email" maxLength={254} placeholder="teacher@school.org" required /></label>
             <p className="people-form-note">The teacher’s account is activated when they accept and verify their invited email address.</p>
@@ -357,7 +465,28 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         </section>
 
         <section className="setup-card">
-          <div className="setup-card-heading"><span>02</span><div><h2>Enrol a student</h2><p>Add a student to a class group in its academic year.</p></div></div>
+          <div className="setup-card-heading"><span>03</span><div><h2>Invite a parent or guardian</h2><p>Link one child and choose what this guardian can view.</p></div></div>
+          <form onSubmit={inviteGuardian}>
+            <label>Guardian email<input name="email" type="email" maxLength={254} placeholder="parent@example.com" required /></label>
+            <label>Student<select name="studentId" required defaultValue=""><option value="" disabled>Select a student</option>{people.students.map((student) => <option key={student.id} value={student.id}>{student.firstName} {student.lastName}</option>)}</select></label>
+            <label>Relationship<input name="relationship" maxLength={40} placeholder="Parent, guardian, caregiver…" required /></label>
+            <fieldset className="guardian-permission-options">
+              <legend>Allow access to</legend>
+              <label><input name="academic" type="checkbox" defaultChecked /> Academic information</label>
+              <label><input name="attendance" type="checkbox" /> Attendance</label>
+              <label><input name="finance" type="checkbox" /> Finance</label>
+              <label><input name="communication" type="checkbox" defaultChecked /> School communication</label>
+              <label><input name="consent" type="checkbox" /> Consent requests</label>
+              <label><input name="emergencyContact" type="checkbox" /> Emergency contact</label>
+              <label><input name="pickup" type="checkbox" /> Pickup permissions</label>
+            </fieldset>
+            <p className="people-form-note">The invitation is sent to this email. The family workspace opens after the guardian accepts and verifies the account.</p>
+            <button className="setup-button" disabled={!people.students.length || busy === "Guardian invitation sent"} type="submit">{busy === "Guardian invitation sent" ? "Sending…" : "Send guardian invitation"}</button>
+          </form>
+        </section>
+
+        <section className="setup-card">
+          <div className="setup-card-heading"><span>04</span><div><h2>Enrol a student</h2><p>Add a student to a class group in its academic year.</p></div></div>
           <form onSubmit={createStudent}>
             <div className="setup-field-row"><label>First name<input name="firstName" maxLength={80} required /></label><label>Last name<input name="lastName" maxLength={80} required /></label></div>
             <label>Student number <small>Optional</small><input name="studentNumber" maxLength={40} /></label>
@@ -368,7 +497,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         </section>
 
         <section className="setup-card">
-          <div className="setup-card-heading"><span>03</span><div><h2>Assign a teacher</h2><p>Connect an active teacher to a class subject and term.</p></div></div>
+          <div className="setup-card-heading"><span>05</span><div><h2>Assign a teacher</h2><p>Connect an active teacher to a class subject and term.</p></div></div>
           <form onSubmit={assignTeacher}>
             <label>Teacher<select name="teacherMembershipId" required defaultValue=""><option value="" disabled>Select an active teacher</option>{activeTeachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.email}</option>)}</select></label>
             <label>Subject offering<select name="subjectOfferingId" required defaultValue=""><option value="" disabled>Select a class subject</option>{people.subjectOfferings.map((offering) => <option key={offering.id} value={offering.id}>{offering.classArm.grade.name} {offering.classArm.name} · {offering.subject.name} · {offering.term.academicYear.name} {offering.term.name}</option>)}</select></label>
@@ -385,9 +514,24 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
               <li key={teacher.id}>
                 <div className="people-record-copy"><strong>{teacher.email}</strong><span className={`people-status people-status-${teacher.status.toLowerCase()}`}>{teacherStatus(teacher.status)}</span></div>
                 {teacher.status === "INVITE_FAILED" ? <button className="people-inline-button" disabled={busy === teacher.id} onClick={() => void retryInvitation(teacher.id)} type="button">{busy === teacher.id ? "Sending…" : "Resend invite"}</button> : null}
+                {teacher.invitations[0] && ["SENT", "PENDING", "FAILED"].includes(teacher.invitations[0].status) ? <button className="people-inline-button people-remove-button" disabled={busy === teacher.invitations[0].id} onClick={() => void mutate(`invitations/${teacher.invitations[0].id}/revoke`, {}, "Invitation revoked")} type="button">Revoke invite</button> : null}
               </li>
             ))}</ul>
           ) : <p className="people-empty-state">No teachers have been invited yet.</p>}
+        </section>
+
+        <section className="setup-card">
+          <div className="setup-card-heading"><span>05</span><div><h2>Parents and guardians</h2><p>Child links and invitation state for this school.</p></div></div>
+          {people.guardians.length ? <ul className="people-record-list">{people.guardians.map((guardian) => {
+            const latestInvitation = guardian.invitations[0];
+            return <li key={guardian.id}>
+              <div className="people-record-copy"><strong>{guardian.email}</strong><span className={`people-status people-status-${guardian.status.toLowerCase()}`}>{teacherStatus(guardian.status)}</span>
+                {guardian.guardianRelationships.map((link) => <small key={link.id}>{link.student.firstName} {link.student.lastName} · {link.relationship} · {teacherStatus(link.status)}</small>)}
+              </div>
+              {guardian.status === "INVITE_FAILED" ? <button className="people-inline-button" disabled={busy === guardian.id} onClick={() => void mutate(`guardians/${guardian.id}/invite`, {}, "Guardian invitation sent")} type="button">{busy === guardian.id ? "Sending…" : "Resend invite"}</button> : null}
+              {latestInvitation && ["SENT", "PENDING", "FAILED"].includes(latestInvitation.status) ? <button className="people-inline-button people-remove-button" disabled={busy === latestInvitation.id} onClick={() => void mutate(`invitations/${latestInvitation.id}/revoke`, {}, "Invitation revoked")} type="button">Revoke invite</button> : null}
+            </li>;
+          })}</ul> : <p className="people-empty-state">No parent or guardian invitations yet.</p>}
         </section>
 
         <section className="setup-card">

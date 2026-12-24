@@ -1,6 +1,6 @@
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import {
-  SchoolMembershipRole,
+  OrganisationMembershipStatus,
   SchoolMembershipStatus,
   SchoolStatus,
 } from "@prisma/client";
@@ -18,22 +18,47 @@ export async function authorizeSchoolAdmin(
 
   const school = await prisma.school.findUnique({
     where: { slug: schoolSlug },
-    select: { id: true, name: true, slug: true, status: true },
+    select: { id: true, organisationId: true, name: true, slug: true, status: true },
   });
   if (!school || school.status === SchoolStatus.SUSPENDED) {
     throw new NotFoundException("School workspace not found.");
   }
 
-  const membership = await prisma.schoolMembership.findFirst({
-    where: {
-      schoolId: school.id,
-      authUserId: user.id,
-      role: SchoolMembershipRole.SCHOOL_ADMIN,
-      status: SchoolMembershipStatus.ACTIVE,
-    },
-    select: { id: true },
-  });
-  if (!membership) {
+  const [schoolMembership, organisationMembership] = await Promise.all([
+    prisma.schoolMembership.findFirst({
+      where: {
+        schoolId: school.id,
+        authUserId: user.id,
+        status: SchoolMembershipStatus.ACTIVE,
+        roleAssignments: {
+          some: {
+            role: {
+              code: "SCHOOL_ADMIN",
+              permissions: { some: { permission: { code: "school.manage" } } },
+            },
+          },
+        },
+      },
+      select: { id: true },
+    }),
+    prisma.organisationMembership.findFirst({
+      where: {
+        organisationId: school.organisationId,
+        authUserId: user.id,
+        status: OrganisationMembershipStatus.ACTIVE,
+        roleAssignments: {
+          some: {
+            role: {
+              code: "ORGANISATION_ADMIN",
+              permissions: { some: { permission: { code: "school.manage" } } },
+            },
+          },
+        },
+      },
+      select: { id: true },
+    }),
+  ]);
+  if (!schoolMembership && !organisationMembership) {
     throw new ForbiddenException("An active school administrator membership is required.");
   }
 

@@ -14,6 +14,33 @@ enum SchoolApplicationStatus {
   REJECTED
 }
 
+enum OrganisationMembershipRole {
+  ORGANISATION_ADMIN
+}
+
+enum OrganisationMembershipStatus {
+  INVITE_PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum RoleScope {
+  PLATFORM
+  ORGANISATION
+  SCHOOL
+  CAMPUS
+}
+
+enum InvitationStatus {
+  PENDING
+  SENDING
+  SENT
+  ACCEPTED
+  FAILED
+  EXPIRED
+  REVOKED
+}
+
 enum SchoolStatus {
   ONBOARDING
   ACTIVE
@@ -54,9 +81,16 @@ enum TeacherClassworkStatus {
 
 model SchoolApplication {
   id                 String                  @id @default(uuid()) @db.Uuid
+  organisationName   String
   schoolName         String
+  firstCampusName    String
+  schoolAddress      String
   location           String
   schoolType         String
+  ownershipType      String
+  registrationNumber String?
+  contactName        String
+  contactPhone       String
   contactEmail       String
   administratorEmail String
   applicantAuthId    String                  @db.Uuid
@@ -66,6 +100,8 @@ model SchoolApplication {
   rejectionReason    String?
   schoolId           String?                 @unique @db.Uuid
   school             School?                 @relation(fields: [schoolId], references: [id])
+  organisationId     String?                 @unique @db.Uuid
+  organisation       Organisation?           @relation(fields: [organisationId], references: [id])
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
 
@@ -73,30 +109,85 @@ model SchoolApplication {
   @@index([applicantAuthId, status])
 }
 
-model School {
-  id                 String              @id @default(uuid()) @db.Uuid
-  name               String
-  slug               String              @unique
-  schoolCode         String              @unique
-  location           String
-  schoolType         String
-  status             SchoolStatus        @default(ONBOARDING)
-  discoverable       Boolean             @default(false)
-  application        SchoolApplication?
-  memberships        SchoolMembership[]
-  campuses           Campus[]
-  academicYears      AcademicYear[]
-  grades             Grade[]
-  subjects           Subject[]
-  classArms          ClassArm[]
-  subjectOfferings   SubjectOffering[]
-  students           Student[]
-  studentEnrollments StudentEnrollment[]
-  teacherAssignments TeacherAssignment[]
-  teacherClasswork   TeacherClasswork[]
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+model Organisation {
+  id          String                   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String                   @unique
+  application SchoolApplication?
+  schools     School[]
+  memberships OrganisationMembership[]
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+}
 
+model Profile {
+  id                      String                   @id @default(uuid()) @db.Uuid
+  authUserId              String                   @unique @db.Uuid
+  email                   String                   @unique
+  displayName             String?
+  firstName               String?
+  lastName                String?
+  organisationMemberships OrganisationMembership[]
+  schoolMemberships       SchoolMembership[]
+  studentProfiles         StudentProfile[]
+  guardianRelationships   GuardianRelationship[]
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+}
+
+model OrganisationMembership {
+  id              String                       @id @default(uuid()) @db.Uuid
+  organisationId  String                       @db.Uuid
+  authUserId      String?                      @db.Uuid
+  profileId       String?                      @db.Uuid
+  email           String
+  role            OrganisationMembershipRole
+  status          OrganisationMembershipStatus @default(INVITE_PENDING)
+  organisation    Organisation                 @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  profile         Profile?                     @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  roleAssignments MembershipRole[]
+  invitations     Invitation[]
+  createdAt       DateTime                     @default(now())
+  acceptedAt      DateTime?
+  updatedAt       DateTime                     @updatedAt
+
+  @@unique([organisationId, email, role])
+  @@unique([organisationId, authUserId, role])
+  @@index([authUserId, status])
+  @@index([profileId, status])
+}
+
+model School {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  organisationId        String                 @db.Uuid
+  name                  String
+  slug                  String                 @unique
+  schoolCode            String                 @unique
+  location              String
+  schoolType            String
+  address               String?
+  ownershipType         String?
+  status                SchoolStatus           @default(ONBOARDING)
+  discoverable          Boolean                @default(false)
+  organisation          Organisation           @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  application           SchoolApplication?
+  memberships           SchoolMembership[]
+  teacherProfiles       TeacherProfile[]
+  guardianRelationships GuardianRelationship[]
+  campuses              Campus[]
+  academicYears         AcademicYear[]
+  grades                Grade[]
+  subjects              Subject[]
+  classArms             ClassArm[]
+  subjectOfferings      SubjectOffering[]
+  students              Student[]
+  studentEnrollments    StudentEnrollment[]
+  teacherAssignments    TeacherAssignment[]
+  teacherClasswork      TeacherClasswork[]
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  @@unique([organisationId, name])
   @@index([status, discoverable, name])
 }
 
@@ -220,20 +311,56 @@ model SubjectOffering {
 }
 
 model Student {
-  id              String              @id @default(uuid()) @db.Uuid
-  schoolId        String              @db.Uuid
-  loginId         String?             @unique
+  id              String                 @id @default(uuid()) @db.Uuid
+  schoolId        String                 @db.Uuid
+  loginId         String?
   firstName       String
   lastName        String
   studentNumber   String?
-  school          School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  school          School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   enrollments     StudentEnrollment[]
   loginMembership SchoolMembership?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  studentProfile  StudentProfile?
+  guardianLinks   GuardianRelationship[]
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
 
   @@unique([schoolId, studentNumber])
+  @@unique([schoolId, loginId])
   @@index([schoolId, lastName, firstName])
+}
+
+model StudentProfile {
+  id        String   @id @default(uuid()) @db.Uuid
+  studentId String   @unique @db.Uuid
+  profileId String?  @db.Uuid
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  profile   Profile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([profileId])
+}
+
+model GuardianRelationship {
+  id                   String           @id @default(uuid()) @db.Uuid
+  schoolId             String           @db.Uuid
+  guardianMembershipId String           @db.Uuid
+  studentId            String           @db.Uuid
+  relationship         String
+  permissions          Json             @default("{}")
+  status               String           @default("PENDING")
+  school               School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  guardianMembership   SchoolMembership @relation(fields: [guardianMembershipId], references: [id], onDelete: Cascade)
+  student              Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  profile              Profile?         @relation(fields: [profileId], references: [id])
+  profileId            String?          @db.Uuid
+
+  @@unique([guardianMembershipId, studentId])
+  @@index([schoolId, studentId])
+  @@index([guardianMembershipId, status])
 }
 
 model StudentEnrollment {
@@ -290,25 +417,113 @@ model TeacherClasswork {
 }
 
 model SchoolMembership {
-  id                  String                 @id @default(uuid()) @db.Uuid
-  schoolId            String                 @db.Uuid
-  authUserId          String?                @db.Uuid
-  email               String
-  role                SchoolMembershipRole
-  status              SchoolMembershipStatus @default(INVITE_PENDING)
-  studentId           String?                @unique @db.Uuid
-  needsPasswordChange Boolean                @default(false)
-  school              School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student             Student?               @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  teacherAssignments  TeacherAssignment[]
-  teacherClasswork    TeacherClasswork[]
-  createdAt           DateTime               @default(now())
-  acceptedAt          DateTime?
-  updatedAt           DateTime               @updatedAt
+  id                    String                 @id @default(uuid()) @db.Uuid
+  schoolId              String                 @db.Uuid
+  authUserId            String?                @db.Uuid
+  profileId             String?                @db.Uuid
+  email                 String
+  role                  SchoolMembershipRole
+  status                SchoolMembershipStatus @default(INVITE_PENDING)
+  studentId             String?                @unique @db.Uuid
+  needsPasswordChange   Boolean                @default(false)
+  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student               Student?               @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  profile               Profile?               @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  teacherAssignments    TeacherAssignment[]
+  teacherClasswork      TeacherClasswork[]
+  teacherProfile        TeacherProfile?
+  guardianRelationships GuardianRelationship[]
+  roleAssignments       MembershipRole[]
+  invitations           Invitation[]
+  createdAt             DateTime               @default(now())
+  acceptedAt            DateTime?
+  updatedAt             DateTime               @updatedAt
 
   @@unique([schoolId, email, role])
   @@unique([schoolId, authUserId, role])
   @@index([authUserId, status])
+  @@index([profileId, status])
+}
+
+model TeacherProfile {
+  id                 String           @id @default(uuid()) @db.Uuid
+  schoolId           String           @db.Uuid
+  schoolMembershipId String           @unique @db.Uuid
+  staffCode          String?
+  jobTitle           String?
+  school             School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolMembership   SchoolMembership @relation(fields: [schoolMembershipId], references: [id], onDelete: Cascade)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([schoolId, staffCode])
+  @@index([schoolId])
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  scope       RoleScope
+  system      Boolean          @default(true)
+  permissions RolePermission[]
+  memberships MembershipRole[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  description String
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model MembershipRole {
+  id                       String                  @id @default(uuid()) @db.Uuid
+  organisationMembershipId String?                 @db.Uuid
+  schoolMembershipId       String?                 @db.Uuid
+  roleId                   String                  @db.Uuid
+  organisationMembership   OrganisationMembership? @relation(fields: [organisationMembershipId], references: [id], onDelete: Cascade)
+  schoolMembership         SchoolMembership?       @relation(fields: [schoolMembershipId], references: [id], onDelete: Cascade)
+  role                     Role                    @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdAt                DateTime                @default(now())
+
+  @@unique([organisationMembershipId, roleId])
+  @@unique([schoolMembershipId, roleId])
+  @@index([roleId])
+}
+
+model Invitation {
+  id                       String                  @id @default(uuid()) @db.Uuid
+  schoolMembershipId       String?                 @db.Uuid
+  organisationMembershipId String?                 @db.Uuid
+  email                    String
+  status                   InvitationStatus        @default(PENDING)
+  providerUserId           String?                 @db.Uuid
+  expiresAt                DateTime
+  sentAt                   DateTime?
+  acceptedAt               DateTime?
+  lastError                String?
+  schoolMembership         SchoolMembership?       @relation(fields: [schoolMembershipId], references: [id], onDelete: Cascade)
+  organisationMembership   OrganisationMembership? @relation(fields: [organisationMembershipId], references: [id], onDelete: Cascade)
+  createdAt                DateTime                @default(now())
+  updatedAt                DateTime                @updatedAt
+
+  @@index([schoolMembershipId, status, createdAt])
+  @@index([organisationMembershipId, status, createdAt])
+  @@index([email, status])
 }
 
 model PlatformOperator {

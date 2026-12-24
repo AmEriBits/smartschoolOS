@@ -1,5 +1,10 @@
 import {
   IsEmail,
+  IsArray,
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsIn,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -39,4 +44,45 @@ export class AssignTeacherDto {
 
   @IsUUID()
   subjectOfferingId!: string;
+}
+
+export class LinkGuardianDto {
+  @IsUUID()
+  guardianMembershipId!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(40)
+  relationship!: string;
+
+  @IsObject()
+  permissions!: Record<string, unknown>;
+}
+
+export class InviteGuardianDto {
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+
+  @IsUUID()
+  studentId!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(40)
+  relationship!: string;
+
+  @IsObject()
+  permissions!: Record<string, unknown>;
+}
+
+export class ImportPeopleDto {
+  @IsIn(["students", "teachers"])
+  type!: "students" | "teachers";
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsObject({ each: true })
+  rows!: Record<string, unknown>[];
 }

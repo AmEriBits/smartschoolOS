@@ -1,3 +1,35 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-ocean-950: var(--ss-ocean-950);
+  --color-ocean-900: var(--ss-ocean-900);
+  --color-ocean-800: var(--ss-ocean-800);
+  --color-brand: var(--ss-turquoise);
+  --color-brand-strong: var(--ss-turquoise-strong);
+  --color-brand-soft: var(--ss-turquoise-soft);
+  --color-purple: var(--ss-purple);
+  --color-purple-soft: var(--ss-purple-soft);
+  --color-orange: var(--ss-orange);
+  --color-orange-soft: var(--ss-orange-soft);
+  --color-cyan: var(--ss-cyan);
+  --color-page: var(--ss-page);
+  --color-surface: var(--ss-surface);
+  --color-surface-muted: var(--ss-surface-muted);
+  --color-border: var(--ss-border);
+  --color-muted: var(--ss-muted);
+  --color-foreground: var(--ss-text-primary);
+  --color-foreground-muted: var(--ss-text-muted);
+  --color-foreground-inverse: var(--ss-text-inverse);
+  --color-success: var(--ss-success);
+  --color-success-soft: var(--ss-success-soft);
+  --color-warning: var(--ss-warning);
+  --color-warning-soft: var(--ss-warning-soft);
+  --color-danger: var(--ss-danger);
+  --color-danger-soft: var(--ss-danger-soft);
+  --color-info: var(--ss-info);
+  --color-info-soft: var(--ss-info-soft);
+}
+
 :root {
   color-scheme: light;
   --ss-ocean-950: #002f43;
@@ -16,6 +48,17 @@
   --ss-surface-muted: #f8fbfb;
   --ss-border: #dce8eb;
   --ss-muted: #607984;
+  --ss-text-primary: #193744;
+  --ss-text-muted: #607984;
+  --ss-text-inverse: #fff;
+  --ss-success: #28645c;
+  --ss-success-soft: #e0e7dd;
+  --ss-warning: #a45b0e;
+  --ss-warning-soft: #fcf8ed;
+  --ss-danger: #a44f43;
+  --ss-danger-soft: #fdf2ef;
+  --ss-info: #277282;
+  --ss-info-soft: #e2f5f8;
 }
 
 :root[data-theme="dark"] {
@@ -28,6 +71,17 @@
   --ss-turquoise-soft: #123e46;
   --ss-purple-soft: #2b2546;
   --ss-orange-soft: #44301e;
+  --ss-text-primary: #e4eef2;
+  --ss-text-muted: #a0b4bd;
+  --ss-text-inverse: #081b25;
+  --ss-success: #72dfdc;
+  --ss-success-soft: #123e46;
+  --ss-warning: #e2c98e;
+  --ss-warning-soft: #332b1e;
+  --ss-danger: #f0b3a5;
+  --ss-danger-soft: #3e2828;
+  --ss-info: #72dfdc;
+  --ss-info-soft: #123e46;
 }
 
 .brand-symbol {
@@ -111,16 +165,13 @@
 }
 
 .ss-button-primary {
-  background: var(--ss-ocean-950);
-  color: #fff;
+  @apply bg-ocean-950 text-foreground-inverse;
 }
 
 .ss-button-primary:hover:not(:disabled) {
-  background: var(--ss-ocean-800);
+  @apply bg-ocean-800;
 }
 
 .ss-button-secondary {
-  border-color: var(--ss-border);
-  background: var(--ss-surface);
-  color: var(--ss-ocean-950);
+  @apply border-border bg-surface text-ocean-950;
 }

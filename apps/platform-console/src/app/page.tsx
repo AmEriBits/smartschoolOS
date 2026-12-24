@@ -9,9 +9,16 @@ import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type Application = {
   id: string;
+  organisationName: string;
   schoolName: string;
+  firstCampusName: string;
+  schoolAddress: string;
   location: string;
   schoolType: string;
+  ownershipType: string;
+  contactName: string;
+  contactPhone: string;
+  registrationNumber: string | null;
   contactEmail: string;
   administratorEmail: string;
   createdAt: string;
@@ -27,6 +34,8 @@ type School = {
   discoverable: boolean;
   createdAt: string;
   memberships: { email: string; status: string }[];
+  organisation: { id: string; name: string; slug: string };
+  campuses: { id: string; name: string; address: string | null; isMainSite: boolean }[];
 };
 
 type SchoolStatusFilter = "ALL" | School["status"];
@@ -39,6 +48,7 @@ export default function PlatformConsolePage() {
   const [supabase] = useState(getSupabaseBrowserClient);
   const [session, setSession] = useState<Session | null>(null);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [applicationDetail, setApplicationDetail] = useState<Application | null>(null);
   const [schools, setSchools] = useState<School[]>([]);
   const [schoolSearch, setSchoolSearch] = useState("");
   const [schoolStatusFilter, setSchoolStatusFilter] = useState<SchoolStatusFilter>("ALL");
@@ -158,6 +168,24 @@ export default function PlatformConsolePage() {
     }
   }
 
+  async function loadApplicationDetail(application: Application) {
+    if (!session) return;
+    setBusyId(`details-${application.id}`);
+    setError("");
+    try {
+      const detail = await apiRequest<Application>(
+        `/platform/school-applications/${application.id}`,
+        session.access_token,
+        { cache: "no-store" },
+      );
+      setApplicationDetail(detail);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load application details.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   async function reviewApplication(application: Application, action: "approve" | "reject") {
     if (!session) return;
     const reason =
@@ -175,7 +203,7 @@ export default function PlatformConsolePage() {
         const result = await apiRequest<{
           schoolCode: string;
           administratorEmail: string;
-          invitationStatus: "INVITED" | "ALREADY_AUTHENTICATED";
+          invitationStatus: "INVITED" | "ALREADY_AUTHENTICATED" | "INVITE_FAILED";
         }>(
           `/platform/school-applications/${application.id}/approve`,
           session.access_token,
@@ -184,7 +212,9 @@ export default function PlatformConsolePage() {
         setNotice(
           result.invitationStatus === "INVITED"
             ? `School approved. Code ${result.schoolCode} was assigned and an invitation was sent to ${result.administratorEmail}.`
-            : `School approved. Code ${result.schoolCode} was assigned; ${result.administratorEmail} is already the verified first administrator.`,
+            : result.invitationStatus === "INVITE_FAILED"
+              ? `School approved. Code ${result.schoolCode} was assigned, but the invitation to ${result.administratorEmail} failed. Retry it from the school list.`
+              : `School approved. Code ${result.schoolCode} was assigned; ${result.administratorEmail} is already the verified first administrator.`,
         );
       } else {
         await apiRequest(
@@ -198,6 +228,7 @@ export default function PlatformConsolePage() {
       actionError = requestError instanceof Error ? requestError.message : "Could not review this application.";
     } finally {
       await loadDashboard(session.access_token);
+      if (!actionError) setApplicationDetail(null);
       if (actionError) setError(actionError);
       setBusyId("");
     }
@@ -258,6 +289,8 @@ export default function PlatformConsolePage() {
       school.location,
       school.slug,
       school.schoolCode,
+      school.organisation.name,
+      ...school.campuses.map((campus) => campus.name),
       ...school.memberships.map((membership) => membership.email),
     ];
     const matchesSearch = !searchTerm || searchableValues.some((value) => value.toLocaleLowerCase().includes(searchTerm));
@@ -387,13 +420,20 @@ export default function PlatformConsolePage() {
                               <td>
                                 <div className="console-school-name">
                                   <span className="console-school-avatar">{application.schoolName.slice(0, 2).toUpperCase()}</span>
-                                  <span><strong>{application.schoolName}</strong><small>{application.location} · {application.schoolType} · Admin: {application.administratorEmail}</small></span>
+                                  <span><strong>{application.schoolName}</strong><small>{application.organisationName} · {application.firstCampusName}, {application.location} · {application.schoolType} · Admin: {application.administratorEmail}</small></span>
                                 </div>
                               </td>
                               <td className="console-date">{application.contactEmail}</td>
                               <td className="console-date">{formatDate(application.createdAt)}</td>
                               <td>
                                 <div className="console-row-actions">
+                                  <button
+                                    disabled={busyId === `details-${application.id}`}
+                                    onClick={() => void loadApplicationDetail(application)}
+                                    type="button"
+                                  >
+                                    {busyId === `details-${application.id}` ? "Loading…" : "Review details"}
+                                  </button>
                                   <button disabled={busyId === application.id} onClick={() => void reviewApplication(application, "approve")} type="button">Approve</button>
                                   <button className="console-danger-action" disabled={busyId === application.id} onClick={() => void reviewApplication(application, "reject")} type="button">Reject</button>
                                 </div>
@@ -406,7 +446,44 @@ export default function PlatformConsolePage() {
                   ) : (
                     <p className="console-empty">{error ? "Applications could not be loaded." : "No applications are waiting for review."}</p>
                   )}
-                  <p className="console-sample-caption">Approval creates a private tenant and invites its first administrator.</p>
+                  {applicationDetail ? (
+                    <article className="console-application-detail" aria-labelledby="application-detail-heading">
+                      <div className="console-panel-heading">
+                        <div>
+                          <span className="console-eyebrow">APPLICATION DETAILS</span>
+                          <h3 id="application-detail-heading">{applicationDetail.schoolName}</h3>
+                        </div>
+                        <button className="console-text-button" onClick={() => setApplicationDetail(null)} type="button">Close</button>
+                      </div>
+                      <dl className="console-application-detail-grid">
+                        <div><dt>Organisation</dt><dd>{applicationDetail.organisationName}</dd></div>
+                        <div><dt>Ownership</dt><dd>{applicationDetail.ownershipType}</dd></div>
+                        <div><dt>Registration number</dt><dd>{applicationDetail.registrationNumber || "Not provided"}</dd></div>
+                        <div><dt>School type</dt><dd>{applicationDetail.schoolType}</dd></div>
+                        <div><dt>First campus</dt><dd>{applicationDetail.firstCampusName}</dd></div>
+                        <div><dt>Address</dt><dd>{applicationDetail.schoolAddress}, {applicationDetail.location}</dd></div>
+                        <div><dt>Representative</dt><dd>{applicationDetail.contactName}</dd></div>
+                        <div><dt>Representative email</dt><dd>{applicationDetail.contactEmail}</dd></div>
+                        <div><dt>Representative phone</dt><dd>{applicationDetail.contactPhone}</dd></div>
+                        <div><dt>School administrator</dt><dd>{applicationDetail.administratorEmail}</dd></div>
+                        <div><dt>Submitted</dt><dd>{formatDate(applicationDetail.createdAt)}</dd></div>
+                      </dl>
+                      <div className="console-row-actions">
+                        <button
+                          disabled={busyId === applicationDetail.id}
+                          onClick={() => void reviewApplication(applicationDetail, "approve")}
+                          type="button"
+                        >Approve and provision</button>
+                        <button
+                          className="console-danger-action"
+                          disabled={busyId === applicationDetail.id}
+                          onClick={() => void reviewApplication(applicationDetail, "reject")}
+                          type="button"
+                        >Reject application</button>
+                      </div>
+                    </article>
+                  ) : null}
+                  <p className="console-sample-caption">Approval provisions an organisation, its first school and campus, then invites the school administrator.</p>
                 </section>
 
                 <section className="console-panel console-schools" id="schools">
@@ -451,7 +528,7 @@ export default function PlatformConsolePage() {
                                 <td>
                                   <div className="console-school-name">
                                     <span className="console-school-avatar">{school.name.slice(0, 2).toUpperCase()}</span>
-                                    <span><strong>{school.name}</strong><small>{school.location ?? school.slug} · {school.schoolCode}</small></span>
+                                    <span><strong>{school.name}</strong><small>{school.organisation.name} · {school.campuses.length} campus{school.campuses.length === 1 ? "" : "es"} · {school.location ?? school.slug} · {school.schoolCode}</small></span>
                                   </div>
                                 </td>
                                 <td><span className={`console-status status-${school.status.toLowerCase()}`}><i />{school.status}</span></td>

@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { AuthModule } from "../../auth/auth.module";
 import { PlatformSchoolsController } from "./platform-schools.controller";
 import { SchoolApplicationsController } from "./school-applications.controller";
+import { OrganisationsController } from "./organisations.controller";
 import { SchoolApplicationService } from "./school-application.service";
 import { SchoolsController } from "./schools.controller";
 import { SchoolSetupController } from "../school-setup/school-setup.controller";
@@ -12,17 +13,26 @@ import { TeacherWorkspaceController } from "../school-setup/teacher-workspace.co
 import { TeacherWorkspaceService } from "../school-setup/teacher-workspace.service";
 import { StudentWorkspaceController } from "../school-setup/student-workspace.controller";
 import { StudentWorkspaceService } from "../school-setup/student-workspace.service";
+import { ParentWorkspaceController } from "../school-setup/parent-workspace.controller";
+import { ParentWorkspaceService } from "../school-setup/parent-workspace.service";
+import { InvitationExpiryService } from "../school-setup/invitation-expiry.service";
+import { InvitationsController } from "./invitations.controller";
+import { InvitationExpiryCronController } from "./invitation-expiry-cron.controller";
 
 @Module({
   imports: [AuthModule],
   controllers: [
     PlatformSchoolsController,
     SchoolApplicationsController,
+    OrganisationsController,
     SchoolsController,
     SchoolSetupController,
     SchoolPeopleController,
     TeacherWorkspaceController,
     StudentWorkspaceController,
+    ParentWorkspaceController,
+    InvitationsController,
+    InvitationExpiryCronController,
   ],
   providers: [
     SchoolApplicationService,
@@ -30,6 +40,8 @@ import { StudentWorkspaceService } from "../school-setup/student-workspace.servi
     SchoolPeopleService,
     TeacherWorkspaceService,
     StudentWorkspaceService,
+    ParentWorkspaceService,
+    InvitationExpiryService,
   ],
 })
 export class SchoolsModule {}

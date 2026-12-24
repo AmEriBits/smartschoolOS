@@ -1,0 +1,18 @@
+flowchart TD
+  applicant[Representative registers] --> verify[Verify email]
+  verify --> application[Submit organisation, school, campus and administrator details]
+  application --> pending[Application pending]
+  pending --> review[Platform operator reviews]
+  review -->|Reject| rejected[Record reason and notify applicant]
+  review -->|Approve once| provision[Atomically provision organisation, school, campus and memberships]
+  provision --> schoolId[Assign stable UUIDs and unique human-readable school code]
+  schoolId --> invite[Create or send administrator invitation]
+  invite --> accept[Administrator accepts invitation]
+  accept --> setup[Complete school setup]
+  setup --> activate[Operator activates school]
+  activate --> directory[School becomes discoverable when enabled]
+  setup --> people[Later module: import teachers and students]
+  people --> ids[Later module: assign school-scoped staff and student identifiers]
+
+  roles[One auth user may hold multiple memberships and roles] -. applies across .-> provision
+  roles -.-> setup

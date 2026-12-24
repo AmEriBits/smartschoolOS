@@ -24,6 +24,11 @@ export class PlatformSchoolsController {
     return this.applications.listPendingApplications();
   }
 
+  @Get("school-applications/:id")
+  getApplication(@Param("id", new ParseUUIDPipe()) id: string) {
+    return this.applications.getPlatformApplication(id);
+  }
+
   @Post("school-applications/:id/approve")
   approve(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
     return this.applications.approveApplication(id, request.user);

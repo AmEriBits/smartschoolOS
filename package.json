@@ -16,6 +16,8 @@
     "infra:down": "docker compose -f infra/docker-compose.yml down"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "tailwindcss": "^4.3.5",
     "turbo": "^2.5.8"
   },
   "allowScripts": {

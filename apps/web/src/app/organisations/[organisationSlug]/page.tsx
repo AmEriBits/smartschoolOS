@@ -1,0 +1,38 @@
+import Link from "next/link";
+import { ThemeToggle } from "@smartschools/ui/theme-toggle";
+import { OrganisationSchoolsManager } from "@/features/organisations/organisation-schools-manager";
+
+type Props = { params: Promise<{ organisationSlug: string }> };
+
+export const metadata = {
+  title: "Manage organisation | SmartSchools",
+  description: "Manage your organisation’s schools and campuses.",
+};
+
+export default async function OrganisationPage({ params }: Props) {
+  const { organisationSlug } = await params;
+  return (
+    <main className="organisation-management-page">
+      <header className="portal-page-header">
+        <div className="header-inner">
+          <Link className="wordmark" href="/" aria-label="SmartSchools home">
+            <span className="brand-symbol" aria-hidden="true"><span /><span /><span /><span /></span>
+            <span>smart<span className="wordmark-strong">schools</span></span>
+          </Link>
+          <div className="header-actions">
+            <ThemeToggle />
+            <Link className="text-link" href="/schools/new">School onboarding <span aria-hidden="true">↗</span></Link>
+          </div>
+        </div>
+      </header>
+      <section className="organisation-management-main">
+        <span className="eyebrow"><span className="eyebrow-dot" /> Organisation workspace</span>
+        <h1>Schools in your organisation.</h1>
+        <p className="organisation-management-intro">
+          Add school entities and their first campus. You can add more campuses from each school’s setup area.
+        </p>
+        <OrganisationSchoolsManager organisationSlug={organisationSlug} />
+      </section>
+    </main>
+  );
+}

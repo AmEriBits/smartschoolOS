@@ -233,8 +233,15 @@ export class StudentWorkspaceService {
       where: {
         schoolId: school.id,
         authUserId: user.id,
-        role: SchoolMembershipRole.STUDENT,
         status: SchoolMembershipStatus.ACTIVE,
+        roleAssignments: {
+          some: {
+            role: {
+              code: "STUDENT",
+              permissions: { some: { permission: { code: "student.learning.access" } } },
+            },
+          },
+        },
         studentId: { not: null },
         student: { is: { schoolId: school.id } },
       },
