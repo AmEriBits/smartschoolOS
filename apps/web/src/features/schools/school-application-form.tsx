@@ -57,6 +57,7 @@ export function SchoolApplicationForm() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [verificationSent, setVerificationSent] = useState(false);
+  const [emailVerifiedToast, setEmailVerifiedToast] = useState(false);
 
   useEffect(() => {
     if (!supabase) {
@@ -64,6 +65,7 @@ export function SchoolApplicationForm() {
     }
 
     let active = true;
+    let emailToastTimeout: number | undefined;
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
       if (sessionError) {
@@ -81,6 +83,22 @@ export function SchoolApplicationForm() {
       setSession(nextSession);
       setError("");
       setMessage("");
+      const callbackUrl = new URL(window.location.href);
+      if (callbackUrl.searchParams.get("email_verified") === "1") {
+        callbackUrl.searchParams.delete("email_verified");
+        window.history.replaceState(
+          {},
+          "",
+          `${callbackUrl.pathname}${callbackUrl.search}${callbackUrl.hash}`,
+        );
+        if (nextSession?.user.email_confirmed_at) {
+          setEmailVerifiedToast(true);
+          setVerificationSent(false);
+          emailToastTimeout = window.setTimeout(() => setEmailVerifiedToast(false), 6000);
+        } else if (event === "INITIAL_SESSION") {
+          setError("We could not confirm your email. Please sign in or request a new verification email.");
+        }
+      }
       if (event === "PASSWORD_RECOVERY") {
         setPasswordRecovery(true);
       }
@@ -93,6 +111,7 @@ export function SchoolApplicationForm() {
     return () => {
       active = false;
       subscription.unsubscribe();
+      if (emailToastTimeout !== undefined) window.clearTimeout(emailToastTimeout);
     };
   }, [supabase]);
 
@@ -138,6 +157,12 @@ export function SchoolApplicationForm() {
     event.preventDefault();
     if (!supabase) return;
 
+    const showExistingAccountSignIn = () => {
+      setAuthMode("sign-in");
+      setVerificationSent(false);
+      setMessage("An account may already exist for this email. Sign in with your existing password or use password recovery.");
+    };
+
     setBusy(true);
     setError("");
     setMessage("");
@@ -146,12 +171,24 @@ export function SchoolApplicationForm() {
         const { data, error: authError } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: `${window.location.origin}/schools/new` },
+          options: {
+            emailRedirectTo: `${window.location.origin}/schools/new?email_verified=1`,
+          },
         });
-        if (authError) throw authError;
+        if (authError) {
+          if (authError.code === "user_already_exists") {
+            showExistingAccountSignIn();
+            return;
+          }
+          throw authError;
+        }
         if (!data.session) {
+          if (data.user?.identities?.length === 0) {
+            showExistingAccountSignIn();
+            return;
+          }
           setVerificationSent(true);
-          setMessage("Check your email to verify your account, then return here to continue.");
+          setMessage("If this is a new account, check your email to verify it. If you already have a SmartSchools account, sign in with that account instead.");
         } else {
           setSession(data.session);
         }
@@ -313,6 +350,11 @@ export function SchoolApplicationForm() {
 
   return (
     <div className="onboarding-layout">
+      {emailVerifiedToast ? (
+        <div className="onboarding-toast onboarding-success" role="status">
+          Your email has been verified. Continue completing your school application.
+        </div>
+      ) : null}
       <div className="onboarding-form-card">
         <div className="onboarding-steps" aria-label="Onboarding progress">
           {[1, 2, 3].map((step) => (

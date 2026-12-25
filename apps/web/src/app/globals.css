@@ -4698,6 +4698,21 @@ html[data-theme="dark"] .teacher-notice-success {
   color: var(--ss-ocean-800);
 }
 
+.onboarding-toast {
+  position: fixed;
+  z-index: 1000;
+  top: max(16px, env(safe-area-inset-top));
+  right: 16px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 14px 18px;
+  border: 1px solid #a7d8db;
+  border-left-width: 3px;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px #172a2a1a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .onboarding-confirmation {
   padding-top: 26px;
 }

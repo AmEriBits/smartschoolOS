@@ -137,6 +137,8 @@ The intended backend is a NestJS modular monolith with tenant-aware identity and
 
 The Next.js website and school entry (`apps/web`) are deployed at [smartschool-os-chi.vercel.app](https://smartschool-os-chi.vercel.app). Its Vercel project uses `apps/web` as the Root Directory. Configure its public API and Supabase Auth variables before using onboarding or sign-in.
 
+In Supabase Authentication → URL Configuration, keep the Site URL set to the school website origin and add `https://smartschool-os-chi.vercel.app/schools/new*` to Redirect URLs. School representative verification emails return to `/schools/new?email_verified=1`; the confirmation template must preserve Supabase's requested redirect. Add the deployed Platform Console origin to Redirect URLs as well when deploying that app.
+
 The Platform Console (`apps/platform-console`) runs locally at `http://localhost:3002` and is not deployed. Deploy it only after setting its public API/Auth variables and confirming the API’s operator roles, `PLATFORM_CONSOLE_URL`, and CORS configuration.
 
 The NestJS API (`apps/api`) is deployed separately at [smartschools-api.vercel.app](https://smartschools-api.vercel.app), with `apps/api` as its Root Directory and GitHub deployments enabled from `main`. Configure `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `WEB_ORIGIN` in its production environment. Use the Supabase pooler URL for `DATABASE_URL` and a direct or session-pooler URL for `DIRECT_URL`; apply migrations from a trusted environment with `npm run db:deploy --workspace=@smartschools/api`. Do not use the development credentials in `.env.example` in production.

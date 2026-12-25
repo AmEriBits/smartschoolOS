@@ -21,6 +21,7 @@ import {
 import { randomBytes } from "node:crypto";
 import type { AuthenticatedUser } from "../../auth/authenticated-user";
 import { SupabaseAuthService } from "../../auth/supabase-auth.service";
+import { upsertProfileForAuthUser } from "../../database/profile-identity";
 import { PrismaService } from "../../database/prisma.service";
 import type {
   CreateOrganisationSchoolApplicationDto,
@@ -207,12 +208,7 @@ export class SchoolApplicationService {
     }
 
     return this.prisma.$transaction(async (transaction) => {
-      const profile = await transaction.profile.upsert({
-        where: { authUserId: user.id },
-        create: { authUserId: user.id, email: applicantEmail.toLowerCase() },
-        update: { email: applicantEmail.toLowerCase() },
-        select: { id: true },
-      });
+      const profile = await upsertProfileForAuthUser(transaction, user.id, applicantEmail);
       const application = await transaction.schoolApplication.create({
         data: {
           organisationName,
@@ -1770,12 +1766,11 @@ export class SchoolApplicationService {
         membership.authUserId === null ||
         membershipStatus === SchoolMembershipStatus.INVITED;
       await this.prisma.$transaction(async (transaction) => {
-        const profile = await transaction.profile.upsert({
-          where: { authUserId: user.id },
-          create: { authUserId: user.id, email: (user.email ?? membership.email).toLowerCase() },
-          update: { email: (user.email ?? membership.email).toLowerCase() },
-          select: { id: true },
-        });
+        const profile = await upsertProfileForAuthUser(
+          transaction,
+          user.id,
+          user.email ?? membership.email,
+        );
         await transaction.schoolMembership.update({
           where: { id: membership.id },
           data: {

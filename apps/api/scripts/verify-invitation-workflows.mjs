@@ -100,6 +100,50 @@ async function currentInvite(schoolId, email) {
 }
 
 try {
+  const profileOwnerId = randomUUID();
+  const conflictingApplicant = {
+    id: randomUUID(),
+    email: `profile-conflict-${randomUUID()}@example.test`,
+    emailConfirmedAt: new Date().toISOString(),
+  };
+  authUserIds.push(profileOwnerId, conflictingApplicant.id);
+  await prisma.profile.create({
+    data: { authUserId: profileOwnerId, email: conflictingApplicant.email },
+  });
+  await assert.rejects(
+    applications.submitApplication(conflictingApplicant, {
+      organisationName: `Profile Conflict ${randomUUID()}`,
+      schoolName: `Profile Conflict School ${randomUUID()}`,
+      firstCampusName: "Main Campus",
+      schoolAddress: "1 Test Avenue",
+      location: "Local test environment",
+      schoolType: "Primary school",
+      ownershipType: "Private",
+      contactName: "Local Test Applicant",
+      contactPhone: "+234 800 000 0000",
+      administratorEmail: conflictingApplicant.email,
+    }),
+    (error) => {
+      assert.equal(error.getStatus(), 409);
+      assert.match(error.message, /already linked to another SmartSchools account/i);
+      return true;
+    },
+  );
+  assert.equal(
+    (await prisma.profile.findUnique({
+      where: { email: conflictingApplicant.email },
+      select: { authUserId: true },
+    }))?.authUserId,
+    profileOwnerId,
+  );
+  assert.equal(
+    await prisma.schoolApplication.count({
+      where: { applicantAuthId: conflictingApplicant.id },
+    }),
+    0,
+  );
+  console.log("PASS application submission rejects conflicting profile emails without reassigning identity");
+
   const schoolA = await createSchool("A");
   const schoolB = await createSchool("B");
 
