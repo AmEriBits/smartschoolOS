@@ -25,6 +25,14 @@
       "types": "./dist/collapsible-section.d.ts",
       "default": "./dist/collapsible-section.js"
     },
+    "./dropdown-select": {
+      "types": "./dist/dropdown-select.d.ts",
+      "default": "./dist/dropdown-select.js"
+    },
+    "./password-input": {
+      "types": "./dist/password-input.d.ts",
+      "default": "./dist/password-input.js"
+    },
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

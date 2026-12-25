@@ -32,7 +32,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<ParentData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(supabase));
   const [error, setError] = useState("");
 
   const load = useCallback(async (token: string) => {
@@ -50,7 +50,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   }, []);
 
   useEffect(() => {
-    if (!supabase) { setLoading(false); return; }
+    if (!supabase) return;
     let active = true;
     void supabase.auth.getSession().then(({ data: result, error: sessionError }) => {
       if (!active) return;

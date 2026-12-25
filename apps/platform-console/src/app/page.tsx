@@ -6,6 +6,8 @@ import type { Session } from "@supabase/supabase-js";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
+import { DropdownSelect } from "@smartschools/ui/dropdown-select";
+import { PasswordInput } from "@smartschools/ui/password-input";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
@@ -851,8 +853,8 @@ export default function PlatformConsolePage() {
                     <span className="console-eyebrow">{session.user.email}</span>
                     <h2>Set a new password</h2>
                     <form className="console-auth-form" onSubmit={(event) => void handlePasswordUpdate(event)}>
-                      <label>New password<input autoComplete="new-password" minLength={8} onChange={(event) => setNewPassword(event.target.value)} required type="password" value={newPassword} /></label>
-                      <label>Confirm new password<input autoComplete="new-password" minLength={8} onChange={(event) => setPasswordConfirmation(event.target.value)} required type="password" value={passwordConfirmation} /></label>
+                      <PasswordInput autoComplete="new-password" label="New password" minLength={8} onChange={(event) => setNewPassword(event.target.value)} required value={newPassword} />
+                      <PasswordInput autoComplete="new-password" label="Confirm new password" minLength={8} onChange={(event) => setPasswordConfirmation(event.target.value)} required value={passwordConfirmation} />
                       {error ? <p className="console-error" role="alert">{error}</p> : null}
                       <button className="console-primary-action" disabled={busyId === "password-update"} type="submit">
                         {busyId === "password-update" ? "Saving…" : "Save new password"}
@@ -903,7 +905,7 @@ export default function PlatformConsolePage() {
                 <p>Use your operator account. School administrator accounts do not have platform access.</p>
                 <form className="console-auth-form" onSubmit={handleSignIn}>
                   <label>Email address<input autoComplete="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} /></label>
-                  <label>Password<input autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
+                  <PasswordInput autoComplete="current-password" label="Password" onChange={(event) => setPassword(event.target.value)} required value={password} />
                   {error ? <p className="console-error" role="alert">{error}</p> : null}
                   {notice ? <p className="console-auth-message" role="status">{notice}</p> : null}
                   <button className="console-primary-action" disabled={busyId === "sign-in"} type="submit">
@@ -1235,9 +1237,9 @@ export default function PlatformConsolePage() {
                           <input maxLength={160} minLength={2} onChange={(event) => setSchoolName(event.target.value)} required value={schoolName} />
                         </label>
                         <label>Organisation
-                          <select onChange={(event) => setSchoolOrganisationId(event.target.value)} required value={schoolOrganisationId}>
+                          <DropdownSelect onValueChange={setSchoolOrganisationId} required value={schoolOrganisationId}>
                             {organisations.map((organisation) => <option key={organisation.id} value={organisation.id}>{organisation.name}</option>)}
-                          </select>
+                          </DropdownSelect>
                         </label>
                         <label>Reason for change
                           <textarea maxLength={500} minLength={8} onChange={(event) => setSchoolChangeReason(event.target.value)} required rows={3} value={schoolChangeReason} />
@@ -1338,10 +1340,10 @@ export default function PlatformConsolePage() {
                   <p className="console-operator-guidance">Each operator uses their own account. Super-admins can manage operators; operators retain current school-management access.</p>
                   <form className="console-operator-invite" onSubmit={(event) => void inviteOperator(event)}>
                     <label>Email address<input autoComplete="email" onChange={(event) => setInviteEmail(event.target.value)} required type="email" value={inviteEmail} /></label>
-                    <label>Role<select onChange={(event) => setInviteRole(event.target.value === "SUPER_ADMIN" ? "SUPER_ADMIN" : "OPERATOR")} value={inviteRole}>
+                    <label>Role<DropdownSelect onValueChange={(value) => setInviteRole(value === "SUPER_ADMIN" ? "SUPER_ADMIN" : "OPERATOR")} value={inviteRole}>
                       <option value="OPERATOR">Operator</option>
                       <option value="SUPER_ADMIN">Super-admin</option>
-                    </select></label>
+                    </DropdownSelect></label>
                     <button className="console-primary-action" disabled={busyId === "invite-operator"} type="submit">
                       {busyId === "invite-operator" ? "Sending…" : "Invite operator"}
                     </button>
@@ -1358,17 +1360,17 @@ export default function PlatformConsolePage() {
                           <form className="console-operator-role" onSubmit={(event) => void updateOperatorRole(event, entry)}>
                             <label>
                               <span className="sr-only">Role for {entry.email}</span>
-                              <select
+                              <DropdownSelect
                                 disabled={isCurrentOperator || entry.status === "REVOKED"}
-                                onChange={(event) => setOperatorRoleDrafts((drafts) => ({
+                                onValueChange={(value) => setOperatorRoleDrafts((drafts) => ({
                                   ...drafts,
-                                  [entry.id]: event.target.value === "SUPER_ADMIN" ? "SUPER_ADMIN" : "OPERATOR",
+                                  [entry.id]: value === "SUPER_ADMIN" ? "SUPER_ADMIN" : "OPERATOR",
                                 }))}
                                 value={operatorRoleDrafts[entry.id] ?? entry.role}
                               >
                                 <option value="OPERATOR">Operator</option>
                                 <option value="SUPER_ADMIN">Super-admin</option>
-                              </select>
+                              </DropdownSelect>
                             </label>
                             <button disabled={isCurrentOperator || entry.status === "REVOKED" || busyId === `operator-role-${entry.id}`} type="submit">Save role</button>
                           </form>

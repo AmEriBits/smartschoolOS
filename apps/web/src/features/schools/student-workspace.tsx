@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { Session } from "@supabase/supabase-js";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
+import { PasswordInput } from "@smartschools/ui/password-input";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
@@ -192,15 +193,9 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <h1>Set a new password.</h1>
             <p>Replace the temporary password from your school before opening your classes.</p>
             <form onSubmit={changePassword}>
-              <label>Temporary password
-                <input autoComplete="current-password" minLength={8} name="currentPassword" required type="password" />
-              </label>
-              <label>New password
-                <input autoComplete="new-password" minLength={8} name="newPassword" required type="password" />
-              </label>
-              <label>Confirm new password
-                <input autoComplete="new-password" minLength={8} name="confirmPassword" required type="password" />
-              </label>
+              <PasswordInput autoComplete="current-password" label="Temporary password" minLength={8} name="currentPassword" required />
+              <PasswordInput autoComplete="new-password" label="New password" minLength={8} name="newPassword" required />
+              <PasswordInput autoComplete="new-password" label="Confirm new password" minLength={8} name="confirmPassword" required />
               <button className="student-primary-button" disabled={busy} type="submit">
                 {busy ? "Updating…" : "Update password"}
               </button>

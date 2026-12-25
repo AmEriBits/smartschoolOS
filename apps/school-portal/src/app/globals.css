@@ -773,13 +773,13 @@ html[data-theme="dark"] :is(
   color: #a7bbc3;
 }
 
-html[data-theme="dark"] :is(input, select, textarea) {
+html[data-theme="dark"] :is(input, .ss-dropdown-trigger, textarea) {
   border-color: var(--ss-border);
   background: var(--ss-surface-muted);
   color: #e4eef2;
   color-scheme: dark;
 }
 
-html[data-theme="dark"] :is(input, select, textarea)::placeholder {
+html[data-theme="dark"] :is(input, .ss-dropdown-trigger, textarea)::placeholder {
   color: #839ba5;
 }

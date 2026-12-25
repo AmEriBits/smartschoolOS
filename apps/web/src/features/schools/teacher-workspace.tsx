@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
+import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -505,10 +506,10 @@ function ClassWorkspace({
       >
         <form className="teacher-classwork-form" onSubmit={onSubmit}>
           <label>Prepare
-            <select defaultValue="LESSON" name="type">
+            <DropdownSelect defaultValue="LESSON" name="type">
               <option value="LESSON">Lesson</option>
               <option value="TASK">Class task</option>
-            </select>
+            </DropdownSelect>
           </label>
           <label>Title
             <input maxLength={160} name="title" placeholder="e.g. Fractions and equivalent values" required />

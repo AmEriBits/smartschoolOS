@@ -7,6 +7,8 @@ import {
   type FormEvent,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { DropdownSelect } from "@smartschools/ui/dropdown-select";
+import { PasswordInput } from "@smartschools/ui/password-input";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
@@ -42,12 +44,17 @@ export function SchoolApplicationForm() {
   const [schoolAddress, setSchoolAddress] = useState("");
   const [location, setLocation] = useState("");
   const [schoolType, setSchoolType] = useState("");
+  const [otherSchoolType, setOtherSchoolType] = useState("");
   const [ownershipType, setOwnershipType] = useState("");
+  const [otherOwnershipType, setOtherOwnershipType] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
   const [officialDomain, setOfficialDomain] = useState("");
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [application, setApplication] = useState<SchoolApplication | null>(null);
+  const [applicationLoading, setApplicationLoading] = useState(true);
+  const [applicationLoadError, setApplicationLoadError] = useState("");
+  const [applicationLoadRetry, setApplicationLoadRetry] = useState(0);
   const [email, setEmail] = useState("");
   const [administratorEmail, setAdministratorEmail] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -57,7 +64,10 @@ export function SchoolApplicationForm() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [verificationSent, setVerificationSent] = useState(false);
-  const [emailVerifiedToast, setEmailVerifiedToast] = useState(false);
+  const [emailVerificationToast, setEmailVerificationToast] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!supabase) {
@@ -65,15 +75,16 @@ export function SchoolApplicationForm() {
     }
 
     let active = true;
-    let emailToastTimeout: number | undefined;
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
       if (sessionError) {
         setError(sessionError.message);
         setAuthLoading(false);
+        setApplicationLoading(false);
         return;
       }
       setSession(data.session);
+      setApplicationLoading(Boolean(data.session));
       setAuthLoading(false);
     });
 
@@ -83,21 +94,9 @@ export function SchoolApplicationForm() {
       setSession(nextSession);
       setError("");
       setMessage("");
-      const callbackUrl = new URL(window.location.href);
-      if (callbackUrl.searchParams.get("email_verified") === "1") {
-        callbackUrl.searchParams.delete("email_verified");
-        window.history.replaceState(
-          {},
-          "",
-          `${callbackUrl.pathname}${callbackUrl.search}${callbackUrl.hash}`,
-        );
-        if (nextSession?.user.email_confirmed_at) {
-          setEmailVerifiedToast(true);
-          setVerificationSent(false);
-          emailToastTimeout = window.setTimeout(() => setEmailVerifiedToast(false), 6000);
-        } else if (event === "INITIAL_SESSION") {
-          setError("We could not confirm your email. Please sign in or request a new verification email.");
-        }
+      if (event === "SIGNED_IN") {
+        setApplicationLoading(true);
+        setApplicationLoadError("");
       }
       if (event === "PASSWORD_RECOVERY") {
         setPasswordRecovery(true);
@@ -105,15 +104,71 @@ export function SchoolApplicationForm() {
       if (!nextSession) {
         setApplication(null);
         setAdministratorEmail(null);
+        setApplicationLoading(false);
+        setApplicationLoadError("");
       }
     });
 
     return () => {
       active = false;
       subscription.unsubscribe();
-      if (emailToastTimeout !== undefined) window.clearTimeout(emailToastTimeout);
     };
   }, [supabase]);
+
+  useEffect(() => {
+    if (authLoading) return;
+
+    const callbackUrl = new URL(window.location.href);
+    const callbackError = callbackUrl.searchParams.get("error");
+    const errorCode = callbackUrl.searchParams.get("error_code");
+    const emailVerified = callbackUrl.searchParams.get("email_verified") === "1";
+    if (!callbackError && !emailVerified) return;
+
+    const timeout = window.setTimeout(() => {
+      const emailIsVerified = Boolean(session?.user.email_confirmed_at);
+      if (callbackError === "access_denied" && errorCode === "otp_expired" && emailIsVerified) {
+        setEmailVerificationToast({
+          type: "success",
+          message: "Your email is verified. This link has already expired or been used.",
+        });
+        setVerificationSent(false);
+      } else if (callbackError) {
+        setEmailVerificationToast({
+          type: "error",
+          message: errorCode === "otp_expired"
+            ? "This verification link has expired or already been used. Request a new email and open the latest link."
+            : "We could not verify your email. Request a new verification email and try again.",
+        });
+      } else if (emailIsVerified) {
+        setEmailVerificationToast({
+          type: "success",
+          message: "Your email has been verified. Continue completing your school application.",
+        });
+        setVerificationSent(false);
+      } else {
+        setEmailVerificationToast({
+          type: "error",
+          message: "We could not confirm your email. Request a new verification email and try again.",
+        });
+      }
+
+      for (const parameter of ["email_verified", "error", "error_code", "error_description", "error_uri"]) {
+        callbackUrl.searchParams.delete(parameter);
+      }
+      window.history.replaceState(
+        {},
+        "",
+        `${callbackUrl.pathname}${callbackUrl.search}${callbackUrl.hash}`,
+      );
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [authLoading, session]);
+
+  useEffect(() => {
+    if (!emailVerificationToast) return;
+    const timeout = window.setTimeout(() => setEmailVerificationToast(null), 6000);
+    return () => window.clearTimeout(timeout);
+  }, [emailVerificationToast]);
 
   useEffect(() => {
     if (!session) return;
@@ -126,14 +181,22 @@ export function SchoolApplicationForm() {
       .then((record) => {
         if (active) {
           setApplication(record);
+          setApplicationLoading(false);
+          setApplicationLoadError("");
           if (record?.status === "DRAFT") {
             setOrganisationName(record.organisationName);
             setSchoolName(record.schoolName);
             setFirstCampusName(record.firstCampusName);
             setSchoolAddress(record.schoolAddress);
             setLocation(record.location);
-            setSchoolType(record.schoolType);
-            setOwnershipType(record.ownershipType);
+            const standardSchoolTypes = ["Primary school", "Secondary school", "K–12 school"];
+            const standardOwnershipTypes = ["Private", "Public", "Faith-based", "Community/NGO"];
+            const isOtherSchoolType = !standardSchoolTypes.includes(record.schoolType);
+            const isOtherOwnershipType = !standardOwnershipTypes.includes(record.ownershipType);
+            setSchoolType(isOtherSchoolType ? "Other" : record.schoolType);
+            setOtherSchoolType(isOtherSchoolType && record.schoolType !== "Other" ? record.schoolType : "");
+            setOwnershipType(isOtherOwnershipType ? "Other" : record.ownershipType);
+            setOtherOwnershipType(isOtherOwnershipType && record.ownershipType !== "Other" ? record.ownershipType : "");
             setRegistrationNumber(record.registrationNumber ?? "");
             setOfficialDomain(record.officialDomain ?? "");
             setContactName(record.contactName);
@@ -144,14 +207,17 @@ export function SchoolApplicationForm() {
       })
       .catch((requestError: unknown) => {
         if (active) {
-          setError(requestError instanceof Error ? requestError.message : "Could not load your application.");
+          setApplicationLoadError(
+            requestError instanceof Error ? requestError.message : "Could not load your application.",
+          );
+          setApplicationLoading(false);
         }
       });
 
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [applicationLoadRetry, session]);
 
   async function handleAuthentication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -191,6 +257,7 @@ export function SchoolApplicationForm() {
           setMessage("If this is a new account, check your email to verify it. If you already have a SmartSchools account, sign in with that account instead.");
         } else {
           setSession(data.session);
+          setApplicationLoading(Boolean(data.session));
         }
       } else {
         const { data, error: authError } = await supabase.auth.signInWithPassword({
@@ -199,9 +266,38 @@ export function SchoolApplicationForm() {
         });
         if (authError) throw authError;
         setSession(data.session);
+        setApplicationLoading(Boolean(data.session));
       }
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Authentication failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    const verificationEmail = session?.user.email ?? email;
+    if (!supabase || !verificationEmail) return;
+
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { error: resendError } = await supabase.auth.resend({
+        type: "signup",
+        email: verificationEmail,
+        options: {
+          emailRedirectTo: `${window.location.origin}/schools/new?email_verified=1`,
+        },
+      });
+      if (resendError) throw resendError;
+      setMessage("A new verification email has been sent. Open the latest email link to verify your address.");
+    } catch (resendError) {
+      setError(
+        resendError instanceof Error
+          ? resendError.message
+          : "Could not resend the verification email.",
+      );
     } finally {
       setBusy(false);
     }
@@ -267,8 +363,8 @@ export function SchoolApplicationForm() {
           firstCampusName,
           schoolAddress,
           location,
-          schoolType,
-          ownershipType,
+          schoolType: schoolType === "Other" ? otherSchoolType.trim() : schoolType,
+          ownershipType: ownershipType === "Other" ? otherOwnershipType.trim() : ownershipType,
           registrationNumber: registrationNumber.trim() || undefined,
           officialDomain: officialDomain.trim() || undefined,
           contactName,
@@ -304,8 +400,8 @@ export function SchoolApplicationForm() {
           firstCampusName,
           schoolAddress,
           location,
-          schoolType,
-          ownershipType,
+          schoolType: schoolType === "Other" ? otherSchoolType.trim() : schoolType,
+          ownershipType: ownershipType === "Other" ? otherOwnershipType.trim() : ownershipType,
           registrationNumber: registrationNumber.trim() || undefined,
           officialDomain: officialDomain.trim() || undefined,
           contactName,
@@ -350,9 +446,12 @@ export function SchoolApplicationForm() {
 
   return (
     <div className="onboarding-layout">
-      {emailVerifiedToast ? (
-        <div className="onboarding-toast onboarding-success" role="status">
-          Your email has been verified. Continue completing your school application.
+      {emailVerificationToast ? (
+        <div
+          className={`onboarding-toast onboarding-${emailVerificationToast.type}`}
+          role={emailVerificationToast.type === "success" ? "status" : "alert"}
+        >
+          {emailVerificationToast.message}
         </div>
       ) : null}
       <div className="onboarding-form-card">
@@ -392,17 +491,14 @@ export function SchoolApplicationForm() {
             <p className="eyebrow">Secure your account</p>
             <h2>Choose a new password.</h2>
             <form className="onboarding-form" onSubmit={handlePasswordUpdate}>
-              <label>
-                New password
-                <input
-                  autoComplete="new-password"
-                  minLength={8}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                  required
-                  type="password"
-                  value={newPassword}
-                />
-              </label>
+              <PasswordInput
+                autoComplete="new-password"
+                label="New password"
+                minLength={8}
+                onChange={(event) => setNewPassword(event.target.value)}
+                required
+                value={newPassword}
+              />
               {error ? <div className="onboarding-message onboarding-error" role="alert">{error}</div> : null}
               {message ? <div className="onboarding-message onboarding-success">{message}</div> : null}
               <button
@@ -417,6 +513,25 @@ export function SchoolApplicationForm() {
                 {busy ? "Updating…" : "Update password"}
               </button>
             </form>
+          </div>
+        ) : session && applicationLoading ? (
+          <LoadingScreen title="Loading your application" message="Checking your saved school application…" compact />
+        ) : session && applicationLoadError ? (
+          <div className="onboarding-confirmation" role="alert">
+            <p className="eyebrow">School application</p>
+            <h2>We couldn’t load your application.</h2>
+            <p>{applicationLoadError}</p>
+            <button
+              className="button button-dark"
+              onClick={() => {
+                setApplicationLoadError("");
+                setApplicationLoading(true);
+                setApplicationLoadRetry((retry) => retry + 1);
+              }}
+              type="button"
+            >
+              Try again
+            </button>
           </div>
         ) : session && application && application.status !== "DRAFT" ? (
           <div className="onboarding-confirmation" role="status">
@@ -499,6 +614,19 @@ export function SchoolApplicationForm() {
               Signed in as <strong>{session.user.email}</strong>. Your verified account
               will manage the organisation after approval. A school can have multiple campuses.
             </p>
+            {!session.user.email_confirmed_at ? (
+              <div className="onboarding-message onboarding-error">
+                <p>Verify your email before submitting. If your link expired, request a new one.</p>
+                <button
+                  className="onboarding-back"
+                  disabled={busy}
+                  onClick={() => void handleResendVerification()}
+                  type="button"
+                >
+                  {busy ? "Sending…" : "Resend verification email"}
+                </button>
+              </div>
+            ) : null}
             <label>
               Organisation name
               <input
@@ -558,8 +686,8 @@ export function SchoolApplicationForm() {
             </label>
             <label>
               School type
-              <select
-                onChange={(event) => setSchoolType(event.target.value)}
+              <DropdownSelect
+                onValueChange={setSchoolType}
                 required
                 value={schoolType}
               >
@@ -568,12 +696,24 @@ export function SchoolApplicationForm() {
                 <option>Secondary school</option>
                 <option>K–12 school</option>
                 <option>Other</option>
-              </select>
+              </DropdownSelect>
             </label>
+            {schoolType === "Other" ? (
+              <label>
+                Please specify the school type
+                <input
+                  maxLength={120}
+                  onChange={(event) => setOtherSchoolType(event.target.value)}
+                  placeholder="e.g. Technical college"
+                  required
+                  value={otherSchoolType}
+                />
+              </label>
+            ) : null}
             <label>
               Ownership
-              <select
-                onChange={(event) => setOwnershipType(event.target.value)}
+              <DropdownSelect
+                onValueChange={setOwnershipType}
                 required
                 value={ownershipType}
               >
@@ -583,8 +723,20 @@ export function SchoolApplicationForm() {
                 <option>Faith-based</option>
                 <option>Community/NGO</option>
                 <option>Other</option>
-              </select>
+              </DropdownSelect>
             </label>
+            {ownershipType === "Other" ? (
+              <label>
+                Please specify the ownership type
+                <input
+                  maxLength={120}
+                  onChange={(event) => setOtherOwnershipType(event.target.value)}
+                  placeholder="e.g. Cooperative"
+                  required
+                  value={otherOwnershipType}
+                />
+              </label>
+            ) : null}
             <label>
               Registration number (optional)
               <input
@@ -683,19 +835,26 @@ export function SchoolApplicationForm() {
                 value={email}
               />
             </label>
-            <label>
-              Password
-              <input
-                autoComplete={authMode === "sign-up" ? "new-password" : "current-password"}
-                minLength={8}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                type="password"
-                value={password}
-              />
-            </label>
+            <PasswordInput
+              autoComplete={authMode === "sign-up" ? "new-password" : "current-password"}
+              label="Password"
+              minLength={8}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              value={password}
+            />
             {error ? <div className="onboarding-message onboarding-error" role="alert">{error}</div> : null}
             {message ? <div className="onboarding-message onboarding-success" role="status">{message}</div> : null}
+            {verificationSent ? (
+              <button
+                className="onboarding-back onboarding-auth-switch"
+                disabled={busy}
+                onClick={() => void handleResendVerification()}
+                type="button"
+              >
+                {busy ? "Sending verification email…" : "Resend verification email"}
+              </button>
+            ) : null}
             <button className="button button-dark onboarding-submit" disabled={busy} type="submit">
               {busy ? "Please wait…" : authMode === "sign-up" ? "Create account" : "Sign in"}
               <span aria-hidden="true">→</span>

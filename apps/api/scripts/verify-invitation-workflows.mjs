@@ -20,6 +20,7 @@ const organisationIds = [];
 const schoolIds = [];
 const membershipIds = [];
 const authUserIds = [];
+const applicationIds = [];
 const deliveries = [];
 const invitedUsers = new Map();
 
@@ -99,7 +100,55 @@ async function currentInvite(schoolId, email) {
   return { membership, invitation };
 }
 
+function applicationInput(label, email) {
+  return {
+    organisationName: `${label} Organisation ${randomUUID()}`,
+    schoolName: `${label} School ${randomUUID()}`,
+    firstCampusName: "Main Campus",
+    schoolAddress: "1 Test Avenue",
+    location: "Local test environment",
+    schoolType: "Primary school",
+    ownershipType: "Private",
+    contactName: "Local Test Applicant",
+    contactPhone: "+234 800 000 0000",
+    administratorEmail: email,
+  };
+}
+
 try {
+  const schoolA = await createSchool("A");
+  const schoolB = await createSchool("B");
+
+  const orphanOwnerId = randomUUID();
+  const orphanApplicant = {
+    id: randomUUID(),
+    email: `orphan-profile-${randomUUID()}@example.test`,
+    emailConfirmedAt: new Date().toISOString(),
+  };
+  authUserIds.push(orphanOwnerId, orphanApplicant.id);
+  await prisma.profile.create({
+    data: { authUserId: orphanOwnerId, email: orphanApplicant.email },
+  });
+  const reclaimedApplication = await applications.submitApplication(
+    orphanApplicant,
+    applicationInput("Orphan Recovery", orphanApplicant.email),
+  );
+  applicationIds.push(reclaimedApplication.id);
+  assert.equal(
+    (await prisma.profile.findUnique({
+      where: { email: orphanApplicant.email },
+      select: { authUserId: true },
+    }))?.authUserId,
+    orphanApplicant.id,
+  );
+  assert.equal(
+    await prisma.schoolApplication.count({
+      where: { applicantAuthId: orphanApplicant.id },
+    }),
+    1,
+  );
+  console.log("PASS verified applicant reclaims an unlinked profile left by a deleted auth user");
+
   const profileOwnerId = randomUUID();
   const conflictingApplicant = {
     id: randomUUID(),
@@ -110,22 +159,29 @@ try {
   await prisma.profile.create({
     data: { authUserId: profileOwnerId, email: conflictingApplicant.email },
   });
+  const conflictingMembership = await prisma.schoolMembership.create({
+    data: {
+      schoolId: schoolA.school.id,
+      authUserId: profileOwnerId,
+      profileId: (await prisma.profile.findUniqueOrThrow({
+        where: { email: conflictingApplicant.email },
+        select: { id: true },
+      })).id,
+      email: conflictingApplicant.email,
+      role: SchoolMembershipRole.TEACHER,
+      status: SchoolMembershipStatus.ACTIVE,
+    },
+    select: { id: true },
+  });
+  membershipIds.push(conflictingMembership.id);
   await assert.rejects(
-    applications.submitApplication(conflictingApplicant, {
-      organisationName: `Profile Conflict ${randomUUID()}`,
-      schoolName: `Profile Conflict School ${randomUUID()}`,
-      firstCampusName: "Main Campus",
-      schoolAddress: "1 Test Avenue",
-      location: "Local test environment",
-      schoolType: "Primary school",
-      ownershipType: "Private",
-      contactName: "Local Test Applicant",
-      contactPhone: "+234 800 000 0000",
-      administratorEmail: conflictingApplicant.email,
-    }),
+    applications.submitApplication(
+      conflictingApplicant,
+      applicationInput("Profile Conflict", conflictingApplicant.email),
+    ),
     (error) => {
       assert.equal(error.getStatus(), 409);
-      assert.match(error.message, /already linked to another SmartSchools account/i);
+      assert.match(error.message, /linked to SmartSchools school or family records/i);
       return true;
     },
   );
@@ -142,10 +198,7 @@ try {
     }),
     0,
   );
-  console.log("PASS application submission rejects conflicting profile emails without reassigning identity");
-
-  const schoolA = await createSchool("A");
-  const schoolB = await createSchool("B");
+  console.log("PASS profile with school access is not reassigned to another auth user");
 
   const privatePortal = await applications.getSchoolPortal(schoolA.school.slug);
   assert.equal(privatePortal?.discoverable, false);
@@ -272,7 +325,15 @@ try {
   assert.equal(failed.invitation.status, InvitationStatus.FAILED);
   console.log("PASS provider failure is recorded and membership is not activated");
 } finally {
-  await prisma.auditEvent.deleteMany({ where: { entityId: { in: [...membershipIds, ...schoolIds] } } });
+  await prisma.auditEvent.deleteMany({
+    where: {
+      OR: [
+        { actorAuthId: { in: authUserIds } },
+        { entityId: { in: [...membershipIds, ...schoolIds, ...applicationIds] } },
+      ],
+    },
+  });
+  await prisma.schoolApplication.deleteMany({ where: { id: { in: applicationIds } } });
   await prisma.school.deleteMany({ where: { id: { in: schoolIds } } });
   await prisma.organisation.deleteMany({ where: { id: { in: organisationIds } } });
   await prisma.profile.deleteMany({ where: { authUserId: { in: authUserIds } } });

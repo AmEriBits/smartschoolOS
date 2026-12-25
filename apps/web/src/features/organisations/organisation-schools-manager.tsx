@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
+import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
@@ -71,7 +72,9 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
   const [schoolAddress, setSchoolAddress] = useState("");
   const [location, setLocation] = useState("");
   const [schoolType, setSchoolType] = useState("");
+  const [otherSchoolType, setOtherSchoolType] = useState("");
   const [ownershipType, setOwnershipType] = useState("Private");
+  const [otherOwnershipType, setOtherOwnershipType] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
   const [officialDomain, setOfficialDomain] = useState("");
   const [contactName, setContactName] = useState("");
@@ -86,6 +89,12 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
   const [grantClassArmIds, setGrantClassArmIds] = useState<string[]>([]);
   const [includeClassRosters, setIncludeClassRosters] = useState(false);
   const [grantExpiresOn, setGrantExpiresOn] = useState(() => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  const [grantDateBounds] = useState(() => {
+    return {
+      min: new Date().toISOString().slice(0, 10),
+      max: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    };
+  });
   const [grantReason, setGrantReason] = useState("");
   const [revokingGrantId, setRevokingGrantId] = useState("");
   const [loading, setLoading] = useState(() => Boolean(supabase));
@@ -178,8 +187,8 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
             firstCampusName,
             schoolAddress,
             location,
-            schoolType,
-            ownershipType,
+            schoolType: schoolType === "Other" ? otherSchoolType.trim() : schoolType,
+            ownershipType: ownershipType === "Other" ? otherOwnershipType.trim() : ownershipType,
             registrationNumber: registrationNumber || undefined,
             officialDomain: officialDomain || undefined,
             contactName,
@@ -194,7 +203,9 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
       setSchoolAddress("");
       setLocation("");
       setSchoolType("");
+      setOtherSchoolType("");
       setOwnershipType("Private");
+      setOtherOwnershipType("");
       setRegistrationNumber("");
       setOfficialDomain("");
       setContactName("");
@@ -445,9 +456,9 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
               {activeMode === "campus" ? (
                 <form className="organisation-school-form" onSubmit={addCampus}>
                   <label>School
-                    <select onChange={(event) => setCampusSchoolId(event.target.value)} required value={campusSchoolId}>
+                    <DropdownSelect onValueChange={setCampusSchoolId} required value={campusSchoolId}>
                       {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-                    </select>
+                    </DropdownSelect>
                   </label>
                   <label>Campus name<input maxLength={160} onChange={(event) => setCampusName(event.target.value)} required value={campusName} /></label>
                   <label>Campus address<input maxLength={240} onChange={(event) => setCampusAddress(event.target.value)} value={campusAddress} /></label>
@@ -463,16 +474,26 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
                   <div className="organisation-school-form-row">
                     <label>City or town<input maxLength={160} onChange={(event) => setLocation(event.target.value)} required value={location} /></label>
                     <label>School type
-                      <select onChange={(event) => setSchoolType(event.target.value)} required value={schoolType}>
+                      <DropdownSelect onValueChange={setSchoolType} required value={schoolType}>
                         <option value="">Select type</option><option>Primary school</option><option>Secondary school</option><option>K–12 school</option><option>Other</option>
-                      </select>
+                      </DropdownSelect>
                     </label>
                   </div>
+                  {schoolType === "Other" ? (
+                    <label>Specify school type
+                      <input maxLength={120} onChange={(event) => setOtherSchoolType(event.target.value)} placeholder="e.g. Technical college" required value={otherSchoolType} />
+                    </label>
+                  ) : null}
                   <label>Ownership type
-                    <select onChange={(event) => setOwnershipType(event.target.value)} required value={ownershipType}>
+                    <DropdownSelect onValueChange={setOwnershipType} required value={ownershipType}>
                       <option>Private</option><option>Public</option><option>Faith-based</option><option>Community/NGO</option><option>Other</option>
-                    </select>
+                    </DropdownSelect>
                   </label>
+                  {ownershipType === "Other" ? (
+                    <label>Specify ownership type
+                      <input maxLength={120} onChange={(event) => setOtherOwnershipType(event.target.value)} placeholder="e.g. Cooperative" required value={otherOwnershipType} />
+                    </label>
+                  ) : null}
                   <div className="organisation-school-form-row">
                     <label>Registration number (optional)<input maxLength={80} onChange={(event) => setRegistrationNumber(event.target.value)} value={registrationNumber} /></label>
                     <label>Official domain (optional)<input maxLength={253} onChange={(event) => setOfficialDomain(event.target.value)} value={officialDomain} /></label>
@@ -504,9 +525,8 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
             {teacherAccess.teachers.length && grantTargetSchools.length ? (
               <form className="organisation-school-form" onSubmit={(event) => void createTeacherAccessGrant(event)}>
                 <label>Teacher with an active home school
-                  <select
-                    onChange={(event) => {
-                      const teacherId = event.target.value;
+                  <DropdownSelect
+                    onValueChange={(teacherId) => {
                       setGrantTeacherId(teacherId);
                       const teacher = teacherAccess.teachers.find((item) => item.id === teacherId);
                       const nextSchool = schools.find((school) => school.status === "ACTIVE" && school.id !== teacher?.school.id);
@@ -521,12 +541,12 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
                     {teacherAccess.teachers.map((teacher) => (
                       <option key={teacher.id} value={teacher.id}>{teacher.email} · {teacher.school.name}</option>
                     ))}
-                  </select>
+                  </DropdownSelect>
                 </label>
                 <label>School to view
-                  <select onChange={(event) => { setGrantSchoolId(event.target.value); setGrantCampusIds([]); setGrantClassArmIds([]); }} required value={grantSchoolId}>
+                  <DropdownSelect onValueChange={(schoolId) => { setGrantSchoolId(schoolId); setGrantCampusIds([]); setGrantClassArmIds([]); }} required value={grantSchoolId}>
                     {grantTargetSchools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-                  </select>
+                  </DropdownSelect>
                 </label>
                 <fieldset className="organisation-mode-picker organisation-campus-picker">
                   <legend>Approved campuses</legend>
@@ -583,8 +603,8 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
                 <div className="organisation-school-form-row">
                   <label>Access expires
                     <input
-                      max={new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}
-                      min={new Date().toISOString().slice(0, 10)}
+                      max={grantDateBounds.max}
+                      min={grantDateBounds.min}
                       onChange={(event) => setGrantExpiresOn(event.target.value)}
                       required
                       type="date"

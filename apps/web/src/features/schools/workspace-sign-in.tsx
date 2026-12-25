@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { PasswordInput } from "@smartschools/ui/password-input";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -180,17 +181,14 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
           </p>
           {access.newlyAccepted && !passwordSet ? (
             <form className="sign-in-password-form" onSubmit={handleSetPassword}>
-              <label>
-                Create a password
-                <input
-                  autoComplete="new-password"
-                  minLength={8}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                  required
-                  type="password"
-                  value={newPassword}
-                />
-              </label>
+              <PasswordInput
+                autoComplete="new-password"
+                label="Create a password"
+                minLength={8}
+                onChange={(event) => setNewPassword(event.target.value)}
+                required
+                value={newPassword}
+              />
               {error ? <p className="sign-in-error" role="alert">{error}</p> : null}
               <button className="button button-dark" disabled={busy} type="submit">
                 {busy ? "Saving…" : "Set password"}
@@ -277,16 +275,13 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
                 value={email}
               />
             </label>
-            <label>
-              Password
-              <input
-                autoComplete="current-password"
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                type="password"
-                value={password}
-              />
-            </label>
+            <PasswordInput
+              autoComplete="current-password"
+              label="Password"
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              value={password}
+            />
             {error ? <p className="sign-in-error" role="alert">{error}</p> : null}
             {workspace.id === "student" ? (
               <p className="sign-in-security-note">Use the Student ID and temporary password issued by your school.</p>

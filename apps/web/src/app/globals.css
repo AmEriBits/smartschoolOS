@@ -1936,21 +1936,21 @@ html[data-theme="dark"] .portal-preview-label {
   color: #b4edec;
 }
 
-html[data-theme="dark"] :is(input, select, textarea) {
+html[data-theme="dark"] :is(input, .ss-dropdown-trigger, textarea) {
   border-color: var(--ss-border);
   background-color: var(--ss-surface-muted);
   color: #e4eef2;
   color-scheme: dark;
 }
 
-html[data-theme="dark"] :is(input, select, textarea)::placeholder {
+html[data-theme="dark"] :is(input, .ss-dropdown-trigger, textarea)::placeholder {
   color: #839ba5;
 }
 
 html[data-theme="dark"] :is(
   .school-search,
   .setup-card input,
-  .setup-card select,
+  .setup-card .ss-dropdown-trigger,
   .setup-card textarea,
   .sign-in-form input
 ) {
@@ -3308,7 +3308,7 @@ html[data-theme="dark"] .pricing-card-cta:hover {
 }
 
 .teacher-classwork-form input,
-.teacher-classwork-form select,
+.teacher-classwork-form .ss-dropdown-trigger,
 .teacher-classwork-form textarea {
   width: 100%;
   min-height: 35px;
@@ -3326,7 +3326,7 @@ html[data-theme="dark"] .pricing-card-cta:hover {
   resize: vertical;
 }
 
-.teacher-classwork-form :is(input, select, textarea):focus-visible {
+.teacher-classwork-form :is(input, .ss-dropdown-trigger, textarea):focus-visible {
   outline: 2px solid var(--ss-turquoise-strong);
   outline-offset: 1px;
 }
@@ -3571,7 +3571,7 @@ html[data-theme="dark"] .teacher-open-class {
   border-color: var(--ss-border);
 }
 
-html[data-theme="dark"] .teacher-classwork-form :is(input, select, textarea) {
+html[data-theme="dark"] .teacher-classwork-form :is(input, .ss-dropdown-trigger, textarea) {
   border-color: var(--ss-border);
   background: #142f3c;
   color: #e4eef2;
@@ -4169,7 +4169,7 @@ html[data-theme="dark"] .teacher-notice-success {
 }
 
 .onboarding-form input,
-.onboarding-form select {
+.onboarding-form .ss-dropdown-trigger {
   width: 100%;
   min-height: 43px;
   padding: 0 12px;
@@ -4183,7 +4183,7 @@ html[data-theme="dark"] .teacher-notice-success {
 }
 
 .onboarding-form input:focus,
-.onboarding-form select:focus {
+.onboarding-form .ss-dropdown-trigger:focus {
   border-color: var(--ss-turquoise-strong);
   box-shadow: 0 0 0 3px rgb(0 198 194 / 12%);
 }
@@ -4531,7 +4531,7 @@ html[data-theme="dark"] .teacher-notice-success {
 }
 
 .organisation-school-form input,
-.organisation-school-form select,
+.organisation-school-form .ss-dropdown-trigger,
 .organisation-school-form textarea {
   width: 100%;
   min-height: 43px;
@@ -4545,7 +4545,7 @@ html[data-theme="dark"] .teacher-notice-success {
 }
 
 .organisation-school-form input:focus,
-.organisation-school-form select:focus,
+.organisation-school-form .ss-dropdown-trigger:focus,
 .organisation-school-form textarea:focus {
   border-color: var(--ss-turquoise-strong);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ss-turquoise-strong) 12%, transparent);
@@ -6025,7 +6025,7 @@ html[data-theme="dark"] .yith-partner-track li { border-color: rgb(175 208 204 /
 .setup-card form label small { display: inline; color: #8a9994; font-size: 10px; font-weight: 500; }
 
 .setup-card input,
-.setup-card select {
+.setup-card .ss-dropdown-trigger {
   width: 100%;
   min-height: 42px;
   padding: 10px 12px;
@@ -6039,7 +6039,7 @@ html[data-theme="dark"] .yith-partner-track li { border-color: rgb(175 208 204 /
 }
 
 .setup-card input:focus,
-.setup-card select:focus { border-color: var(--ss-turquoise-strong); box-shadow: 0 0 0 3px rgb(0 198 194 / 12%); }
+.setup-card .ss-dropdown-trigger:focus { border-color: var(--ss-turquoise-strong); box-shadow: 0 0 0 3px rgb(0 198 194 / 12%); }
 .setup-checkbox { display: flex !important; align-items: center; gap: 9px !important; }
 .setup-checkbox input { width: 16px; min-height: 16px; accent-color: var(--ss-turquoise-strong); }
 
