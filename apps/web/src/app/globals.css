@@ -1881,6 +1881,10 @@ html[data-theme="dark"] :is(
   color: #72dfdc;
 }
 
+html[data-theme="dark"] .school-entry-copy h1 .school-entry-highlight {
+  color: var(--ss-ocean-950);
+}
+
 html[data-theme="dark"] :is(
   .admin-sidebar,
   .admin-topbar,
@@ -3775,6 +3779,35 @@ html[data-theme="dark"] .teacher-notice-success {
 .school-entry-copy h1 span,
 .onboarding-heading h1 span {
   color: var(--ss-ocean-800);
+}
+
+.school-entry-copy h1 .school-entry-highlight {
+  display: inline-block;
+  padding: 0 .09em .025em;
+  background: var(--ss-turquoise);
+  box-decoration-break: clone;
+  color: var(--ss-ocean-950);
+  animation: school-entry-keystroke 120ms ease-out both;
+}
+
+.school-entry-caret {
+  display: inline-block;
+  width: 2px;
+  height: .78em;
+  margin-left: 2px;
+  background: currentColor;
+  vertical-align: -.04em;
+  animation: school-entry-caret-blink 850ms steps(2, start) infinite;
+}
+
+@keyframes school-entry-keystroke {
+  0% { transform: translateY(0) scale(1); }
+  38% { transform: translateY(-1px) scale(1.018); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes school-entry-caret-blink {
+  to { opacity: 0; }
 }
 
 .school-entry-copy > p {

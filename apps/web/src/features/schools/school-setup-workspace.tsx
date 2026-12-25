@@ -60,8 +60,10 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setAuthLoading(false);
       if (data.session) void loadSetup(data.session.access_token);
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
+      if (event === "TOKEN_REFRESHED") return;
       setSetup(null);
       setError("");
       if (nextSession) void loadSetup(nextSession.access_token);

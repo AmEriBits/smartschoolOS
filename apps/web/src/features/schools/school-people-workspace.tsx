@@ -184,8 +184,10 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setAuthLoading(false);
       if (data.session) void loadPeople(data.session.access_token);
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
+      if (event === "TOKEN_REFRESHED") return;
       setPeople(null);
       setError("");
       if (nextSession) void loadPeople(nextSession.access_token);

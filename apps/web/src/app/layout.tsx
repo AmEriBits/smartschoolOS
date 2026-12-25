@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "@smartschools/ui/styles.css";
 import { ThemeScript } from "@smartschools/ui/theme-script";
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
     "One thoughtful platform for school academics, AI-supported learning, teaching, operations and family engagement.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html
       lang="en"

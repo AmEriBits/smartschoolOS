@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SchoolCommunityHeadline } from "@/features/schools/school-community-headline";
 import { SchoolDirectory } from "@/features/schools/school-directory";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 
@@ -28,7 +29,7 @@ export default function SchoolsPage() {
       <section className="school-entry-main">
         <div className="school-entry-copy">
           <div className="portal-preview-label"><span /> Your school, one shared space</div>
-          <h1>Find your<br /><span>school community.</span></h1>
+          <SchoolCommunityHeadline />
           <p>
             Choose your school to reach its branded workspace. Teachers, students and
             families sign in through the school they belong to.

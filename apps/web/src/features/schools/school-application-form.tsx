@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {
   useEffect,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -12,6 +13,12 @@ import { PasswordInput } from "@smartschools/ui/password-input";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
+
+const emailVerificationChannelName = "smartschools-email-verification";
+
+function isEmailVerificationSignal(data: unknown): data is { type: "verified" } {
+  return typeof data === "object" && data !== null && "type" in data && data.type === "verified";
+}
 
 type SchoolApplication = {
   id: string;
@@ -68,6 +75,7 @@ export function SchoolApplicationForm() {
     type: "success" | "error";
     message: string;
   } | null>(null);
+  const verificationChannel = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     if (!supabase) {
@@ -91,6 +99,7 @@ export function SchoolApplicationForm() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
       setError("");
       setMessage("");
@@ -116,6 +125,41 @@ export function SchoolApplicationForm() {
   }, [supabase]);
 
   useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+
+    let active = true;
+    const channel = new BroadcastChannel(emailVerificationChannelName);
+    verificationChannel.current = channel;
+    channel.onmessage = (event: MessageEvent<unknown>) => {
+      if (!active || !isEmailVerificationSignal(event.data)) return;
+      setError("");
+      setMessage("");
+      setVerificationSent(false);
+      setEmailVerificationToast({
+        type: "success",
+        message: "Your email has been verified in another tab. Continue your application here.",
+      });
+      void supabase?.auth.getSession().then(({ data, error: sessionError }) => {
+        if (!active) return;
+        if (sessionError) {
+          setError(sessionError.message);
+          return;
+        }
+        setSession(data.session);
+        setApplicationLoading(Boolean(data.session));
+      }).catch((sessionError: unknown) => {
+        if (!active) return;
+        setError(sessionError instanceof Error ? sessionError.message : "Could not refresh your verified session.");
+      });
+    };
+    return () => {
+      active = false;
+      verificationChannel.current = null;
+      channel.close();
+    };
+  }, [supabase]);
+
+  useEffect(() => {
     if (authLoading) return;
 
     const callbackUrl = new URL(window.location.href);
@@ -126,7 +170,9 @@ export function SchoolApplicationForm() {
 
     const timeout = window.setTimeout(() => {
       const emailIsVerified = Boolean(session?.user.email_confirmed_at);
+      let verificationConfirmed = false;
       if (callbackError === "access_denied" && errorCode === "otp_expired" && emailIsVerified) {
+        verificationConfirmed = true;
         setEmailVerificationToast({
           type: "success",
           message: "Your email is verified. This link has already expired or been used.",
@@ -140,6 +186,7 @@ export function SchoolApplicationForm() {
             : "We could not verify your email. Request a new verification email and try again.",
         });
       } else if (emailIsVerified) {
+        verificationConfirmed = true;
         setEmailVerificationToast({
           type: "success",
           message: "Your email has been verified. Continue completing your school application.",
@@ -150,6 +197,9 @@ export function SchoolApplicationForm() {
           type: "error",
           message: "We could not confirm your email. Request a new verification email and try again.",
         });
+      }
+      if (verificationConfirmed) {
+        verificationChannel.current?.postMessage({ type: "verified" });
       }
 
       for (const parameter of ["email_verified", "error", "error_code", "error_description", "error_uri"]) {

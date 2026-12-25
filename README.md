@@ -40,11 +40,13 @@ The onboarding flow uses Supabase Auth and PostgreSQL. Create a Supabase project
 - Enable email sign-in and add local and production app URL patterns to Supabase Auth’s allowed redirect URLs. The local `supabase/config.jsonc` allows the web app and platform console origins; restart the local Supabase stack after changing Auth config. Password recovery returns to the console, while school-admin invitations return to `/s/{schoolSlug}/workspace/school-admin`.
 - Configure API CORS `WEB_ORIGIN` with the allowed public web origins, separated by commas. The origin in `PLATFORM_CONSOLE_URL` and `SCHOOL_PORTAL_ORIGIN` is also allowed by API CORS; keep the console URL set to its deployed origin.
 
-Bootstrap the first platform super-admin by signing that person up in Supabase Auth, then set their Auth user UUID and email as `PLATFORM_OPERATOR_USER_ID` and `PLATFORM_OPERATOR_EMAIL` in `.env` and run:
+Supabase Auth accounts do not automatically receive platform access. To bootstrap the first super-admin, create and confirm the account in Supabase Auth, copy that exact user's UUID, set it with the same email as `PLATFORM_OPERATOR_USER_ID` and `PLATFORM_OPERATOR_EMAIL` in the uncommitted root `.env`, and run this from a trusted environment connected to the API database:
 
 ```bash
 npm run db:seed-operator --workspace=@smartschools/api
 ```
+
+This registers the existing account; it does not send another verification email. After bootstrap, use the Platform Console to invite additional operators.
 
 Existing active operators become super-admins when the role migration is applied, preserving access and allowing a bootstrap administrator to manage accounts. Super-admins can invite individual operators, assign either the `SUPER_ADMIN` or `OPERATOR` role, and revoke access; operators keep school-management permissions but cannot manage operator accounts. Each invitation is delivered by email, and the final active super-admin cannot revoke their own account. Operator actions are audited.
 

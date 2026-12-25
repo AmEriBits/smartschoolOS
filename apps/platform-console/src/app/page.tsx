@@ -920,7 +920,7 @@ export default function PlatformConsolePage() {
               {error ? <div className="console-notice console-notice-error" role="alert"><span>!</span><p>{error}</p></div> : null}
               {notice ? <div className="console-notice console-notice-success" role="status"><span>✓</span><p>{notice}</p></div> : null}
               {error.includes("authorized SmartSchools platform operator") ? (
-                <div className="console-notice"><span>i</span><p>Ask an existing operator to authorize this Supabase account before continuing.</p></div>
+                <div className="console-notice"><span>i</span><p>Supabase Auth sign-in does not grant platform access. Ask an existing super-admin to invite this account, or seed its Auth user ID and email as the first super-admin.</p></div>
               ) : null}
 
               <section className="console-metrics" aria-label="Platform metrics">

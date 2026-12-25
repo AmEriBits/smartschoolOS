@@ -91,8 +91,10 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
+      if (event === "TOKEN_REFRESHED") return;
       setDashboard(null);
       setError("");
       if (nextSession) void loadDashboard(nextSession.access_token);

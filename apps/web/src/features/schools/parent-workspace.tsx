@@ -36,6 +36,8 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [error, setError] = useState("");
 
   const load = useCallback(async (token: string) => {
+    setLoading(true);
+    setError("");
     try {
       const result = await apiRequest<ParentData>("/parent/workspace", {
         headers: { Authorization: `Bearer ${token}` },
@@ -46,6 +48,8 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
     } catch (requestError) {
       setData(null);
       setError(requestError instanceof Error ? requestError.message : "Could not load your family workspace.");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -56,13 +60,16 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       if (!active) return;
       if (sessionError) setError(sessionError.message);
       setSession(result.session);
-      setLoading(false);
       if (result.session) void load(result.session.access_token);
+      else setLoading(false);
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+      if (!active || event === "INITIAL_SESSION") return;
       setSession(next);
+      if (event === "TOKEN_REFRESHED") return;
       setData(null);
       if (next) void load(next.access_token);
+      else setLoading(false);
     });
     return () => { active = false; subscription.unsubscribe(); };
   }, [load, supabase]);

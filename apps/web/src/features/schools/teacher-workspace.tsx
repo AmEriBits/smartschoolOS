@@ -138,8 +138,12 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
   useEffect(() => {
     if (!supabase) return;
     let active = true;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
+      if (event === "TOKEN_REFRESHED") {
+        setSession(nextSession);
+        return;
+      }
       const generation = ++authGeneration.current;
       setSession(nextSession);
       setWorkspace(null);

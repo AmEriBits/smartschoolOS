@@ -63,6 +63,18 @@ test("onboarding progress explains the current step", async ({ page }) => {
   await expect(page.getByText("Set up academics", { exact: false }).first()).toBeVisible();
 });
 
+test("school directory headline types through school community terms", async ({ page }) => {
+  await page.goto("http://localhost:3003/schools", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Find your school community" })).toBeVisible();
+  await expect(page.locator(".school-entry-highlight")).toHaveText("community");
+  await expect(page.locator(".school-entry-highlight")).toHaveText("family", { timeout: 10_000 });
+
+  const overflow = await page.evaluate(() =>
+    document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(false);
+});
+
 test("school signup offers sign-in when the email may already have an account", async ({ page }) => {
   await page.route("**/auth/v1/signup*", async (route) => {
     const email = (route.request().postDataJSON() as { email: string }).email;
@@ -113,19 +125,21 @@ test("verified signup callback shows success and returns to school application",
   await expect(page.getByLabel("Please specify the school type")).toBeVisible();
   await expect(page.getByLabel("Please specify the school type")).toHaveAttribute("required", "");
 
-  await page.goto("http://localhost:3003/schools/new?email_verified=1", {
+  const verificationPage = await page.context().newPage();
+  await verificationPage.goto("http://localhost:3003/schools/new?email_verified=1", {
     waitUntil: "domcontentloaded",
   });
-  await expect(page.locator(".onboarding-toast")).toContainText("Your email has been verified");
+  await expect(verificationPage.locator(".onboarding-toast")).toContainText("Your email has been verified");
+  await expect(page.locator(".onboarding-toast")).toContainText("verified in another tab");
   await expect(page.getByText("Tell us about your organisation and school.")).toBeVisible();
   await expect(page).toHaveURL("http://localhost:3003/schools/new");
 
-  await page.goto(
+  await verificationPage.goto(
     "http://localhost:3003/schools/new?error=access_denied&error_code=otp_expired",
     { waitUntil: "domcontentloaded" },
   );
-  await expect(page.locator(".onboarding-toast")).toContainText("Your email is verified");
-  await expect(page).toHaveURL("http://localhost:3003/schools/new");
+  await expect(verificationPage.locator(".onboarding-toast")).toContainText("Your email is verified");
+  await expect(verificationPage).toHaveURL("http://localhost:3003/schools/new");
 });
 
 test("saved application status stays gated until the application finishes loading", async ({ page }) => {
