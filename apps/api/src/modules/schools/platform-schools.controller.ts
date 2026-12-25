@@ -13,6 +13,7 @@ import type { AuthenticatedRequest } from "../../auth/authenticated-request";
 import { PlatformOperatorGuard } from "../../auth/platform-operator.guard";
 import { SupabaseAuthGuard } from "../../auth/supabase-auth.guard";
 import {
+  ActivateSchoolDto,
   RejectSchoolApplicationDto,
   UpdatePlatformSchoolIdentityDto,
 } from "./school-application.dto";
@@ -77,8 +78,12 @@ export class PlatformSchoolsController {
   }
 
   @Post("schools/:id/activate")
-  activate(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
-    return this.applications.activateSchool(id, request.user);
+  activate(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: ActivateSchoolDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.applications.activateSchool(id, request.user, input.discoverable);
   }
 
   @Post("schools/:id/suspend")

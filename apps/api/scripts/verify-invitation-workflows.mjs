@@ -45,7 +45,7 @@ const people = new SchoolPeopleService(prisma, fakeAuth, config);
 const applications = new SchoolApplicationService(prisma, fakeAuth, config);
 const expiry = new InvitationExpiryService(prisma);
 
-async function createSchool(label) {
+async function createSchool(label, status = "ACTIVE", discoverable = false) {
   const organisation = await prisma.organisation.create({
     data: { name: `Workflow Test ${label}`, slug: `workflow-test-${label}-${randomUUID().slice(0, 8)}` },
   });
@@ -58,8 +58,8 @@ async function createSchool(label) {
       schoolCode: `WT${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`,
       location: "Local test environment",
       schoolType: "Test",
-      status: "ACTIVE",
-      discoverable: false,
+      status,
+      discoverable,
     },
   });
   schoolIds.push(school.id);
@@ -102,6 +102,52 @@ async function currentInvite(schoolId, email) {
 try {
   const schoolA = await createSchool("A");
   const schoolB = await createSchool("B");
+
+  const privatePortal = await applications.getSchoolPortal(schoolA.school.slug);
+  assert.equal(privatePortal?.discoverable, false);
+  assert.equal(
+    (await applications.listDiscoverableSchools()).some(({ id }) => id === schoolA.school.id),
+    false,
+  );
+  const privateAdminAccess = await applications.verifyMembership(schoolA.school.slug, "school-admin", schoolA.actor);
+  assert.equal(privateAdminAccess.allowed, true);
+  console.log("PASS private school portal resolves directly, stays out of directory, and still checks membership");
+
+  const privateOnboarding = await createSchool("private-onboarding", "ONBOARDING");
+  assert.ok(await applications.getSchoolPortal(privateOnboarding.school.slug));
+  const privateActivation = await applications.activateSchool(
+    privateOnboarding.school.id,
+    privateOnboarding.actor,
+    false,
+  );
+  assert.equal(privateActivation.discoverable, false);
+  assert.equal(
+    (await prisma.school.findUnique({ where: { id: privateOnboarding.school.id } })).status,
+    "ACTIVE",
+  );
+  assert.equal(
+    (await applications.listDiscoverableSchools()).some(({ id }) => id === privateOnboarding.school.id),
+    false,
+  );
+  await applications.suspendSchool(privateOnboarding.school.id, privateOnboarding.actor);
+  const privateReactivation = await applications.reactivateSchool(privateOnboarding.school.id, privateOnboarding.actor);
+  assert.equal(privateReactivation.discoverable, false);
+
+  const publicOnboarding = await createSchool("public-onboarding", "ONBOARDING");
+  const publicActivation = await applications.activateSchool(
+    publicOnboarding.school.id,
+    publicOnboarding.actor,
+    true,
+  );
+  assert.equal(publicActivation.discoverable, true);
+  assert.equal(
+    (await applications.listDiscoverableSchools()).some(({ id }) => id === publicOnboarding.school.id),
+    true,
+  );
+  await applications.suspendSchool(publicOnboarding.school.id, publicOnboarding.actor);
+  const publicReactivation = await applications.reactivateSchool(publicOnboarding.school.id, publicOnboarding.actor);
+  assert.equal(publicReactivation.discoverable, true);
+  console.log("PASS activation visibility choice is respected and preserved through suspension/reactivation");
 
   const deliveredEmail = `delivery-${randomUUID()}@example.test`;
   const deliveryResult = await people.inviteTeacher(schoolA.school.slug, schoolA.actor, { email: deliveredEmail });
@@ -182,7 +228,7 @@ try {
   assert.equal(failed.invitation.status, InvitationStatus.FAILED);
   console.log("PASS provider failure is recorded and membership is not activated");
 } finally {
-  await prisma.auditEvent.deleteMany({ where: { entityId: { in: membershipIds } } });
+  await prisma.auditEvent.deleteMany({ where: { entityId: { in: [...membershipIds, ...schoolIds] } } });
   await prisma.school.deleteMany({ where: { id: { in: schoolIds } } });
   await prisma.organisation.deleteMany({ where: { id: { in: organisationIds } } });
   await prisma.profile.deleteMany({ where: { authUserId: { in: authUserIds } } });

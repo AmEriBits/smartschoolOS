@@ -160,6 +160,7 @@ export default function PlatformConsolePage() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [applicationDetail, setApplicationDetail] = useState<Application | null>(null);
   const [schools, setSchools] = useState<School[]>([]);
+  const [visibilityChoices, setVisibilityChoices] = useState<Record<string, boolean>>({});
   const [organisations, setOrganisations] = useState<Organisation[]>([]);
   const [operator, setOperator] = useState<CurrentPlatformOperator | null>(null);
   const [operators, setOperators] = useState<PlatformOperator[]>([]);
@@ -308,6 +309,7 @@ export default function PlatformConsolePage() {
         if (!active) return;
         setApplications(nextApplications);
         setSchools(nextSchools);
+        setVisibilityChoices(Object.fromEntries(nextSchools.map((school) => [school.id, school.discoverable])));
         setOrganisations(nextOrganisations);
         setOperator(nextOperator);
         setOperators(nextOperators);
@@ -341,17 +343,16 @@ export default function PlatformConsolePage() {
         await fetchDashboard(accessToken);
       setApplications(nextApplications);
       setSchools(nextSchools);
+      setVisibilityChoices(Object.fromEntries(nextSchools.map((school) => [school.id, school.discoverable])));
       setOrganisations(nextOrganisations);
       setOperator(nextOperator);
       setOperators(nextOperators);
       setOperatorRoleDrafts(Object.fromEntries(nextOperators.map((entry) => [entry.id, entry.role])));
-      setNotice(
-        nextOperator.status === "INVITED"
-          ? "This operator invitation still needs to be accepted. Open the account setup link sent to your email."
-          : nextOperator.status === "REVOKED"
-            ? "Platform access for this account has been revoked."
-            : "",
-      );
+      if (nextOperator.status === "INVITED") {
+        setNotice("This operator invitation still needs to be accepted. Open the account setup link sent to your email.");
+      } else if (nextOperator.status === "REVOKED") {
+        setNotice("Platform access for this account has been revoked.");
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load platform records.");
     } finally {
@@ -600,6 +601,10 @@ export default function PlatformConsolePage() {
     }
   }
 
+  function getVisibilityChoice(school: Pick<School, "id" | "discoverable">) {
+    return visibilityChoices[school.id] ?? school.discoverable;
+  }
+
   async function openSchool(school: School) {
     if (!session) return;
     setSchoolDetailLoading(true);
@@ -607,6 +612,9 @@ export default function PlatformConsolePage() {
     try {
       const detail = await apiRequest<SchoolDetail>(`/platform/schools/${school.id}`, session.access_token, { cache: "no-store" });
       setSchoolDetail(detail);
+      setVisibilityChoices((current) =>
+        current[detail.id] === undefined ? { ...current, [detail.id]: detail.discoverable } : current,
+      );
       setSchoolName(detail.name);
       setSchoolOrganisationId(detail.organisation.id);
     } catch (requestError) {
@@ -679,7 +687,7 @@ export default function PlatformConsolePage() {
     }
   }
 
-  async function activateSchool(school: School) {
+  async function activateSchool(school: School, discoverable: boolean) {
     if (!session) return;
     setBusyId(school.id);
     setError("");
@@ -690,9 +698,11 @@ export default function PlatformConsolePage() {
       await apiRequest(
         `/platform/schools/${school.id}/activate`,
         session.access_token,
-        { method: "POST" },
+        { method: "POST", body: JSON.stringify({ discoverable }) },
       );
-      const message = `${school.name} is active and discoverable.`;
+      const message = discoverable
+        ? `${school.name} is active and listed in the public directory.`
+        : `${school.name} is active as a private school.`;
       setNotice(message);
       setSchoolActionFeedback({ schoolId: school.id, tone: "success", message });
     } catch (requestError) {
@@ -1092,9 +1102,24 @@ export default function PlatformConsolePage() {
                                       </button>
                                     ) : null}
                                     {school.status === "ONBOARDING" && administrator?.status === "ACTIVE" ? (
-                                      <button disabled={busyId === school.id} onClick={() => void activateSchool(school)} type="button">
-                                        {busyId === school.id ? "Activating…" : "Activate"}
-                                      </button>
+                                      <>
+                                        <label className="console-visibility-choice">
+                                          <input
+                                            checked={getVisibilityChoice(school)}
+                                            disabled={busyId === school.id}
+                                            onChange={(event) => setVisibilityChoices((current) => ({ ...current, [school.id]: event.target.checked }))}
+                                            type="checkbox"
+                                          />
+                                          Public directory
+                                        </label>
+                                        <button disabled={busyId === school.id} onClick={() => void activateSchool(school, getVisibilityChoice(school))} type="button">
+                                          {busyId === school.id
+                                            ? "Activating…"
+                                            : getVisibilityChoice(school)
+                                              ? "Activate public"
+                                              : "Activate private"}
+                                        </button>
+                                      </>
                                     ) : null}
                                     {school.status === "ACTIVE" ? (
                                       <button className="console-danger-action" disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "suspend")} type="button">
@@ -1249,9 +1274,24 @@ export default function PlatformConsolePage() {
                           </button>
                         ) : null}
                         {schoolDetail.status === "ONBOARDING" && schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status === "ACTIVE" ? (
-                          <button disabled={busyId === schoolDetail.id} onClick={() => void activateSchool(schoolDetail)} type="button">
-                            {busyId === schoolDetail.id ? "Activating…" : "Activate school"}
-                          </button>
+                          <>
+                            <label className="console-visibility-choice">
+                              <input
+                                checked={getVisibilityChoice(schoolDetail)}
+                                disabled={busyId === schoolDetail.id}
+                                onChange={(event) => setVisibilityChoices((current) => ({ ...current, [schoolDetail.id]: event.target.checked }))}
+                                type="checkbox"
+                              />
+                              List in public directory
+                            </label>
+                            <button disabled={busyId === schoolDetail.id} onClick={() => void activateSchool(schoolDetail, getVisibilityChoice(schoolDetail))} type="button">
+                              {busyId === schoolDetail.id
+                                ? "Activating…"
+                                : getVisibilityChoice(schoolDetail)
+                                  ? "Activate public"
+                                  : "Activate private"}
+                            </button>
+                          </>
                         ) : null}
                         {schoolDetail.status === "ONBOARDING" && schoolDetail.memberships.find((membership) => membership.role === "SCHOOL_ADMIN")?.status !== "ACTIVE" ? (
                           <p className="console-onboarding-guidance">

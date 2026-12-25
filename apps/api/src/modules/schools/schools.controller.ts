@@ -32,7 +32,7 @@ export class SchoolsController {
 
   @Get(":slug")
   async getSchool(@Param("slug") slug: string) {
-    const school = await this.schools.getDiscoverableSchool(slug);
+    const school = await this.schools.getSchoolPortal(slug);
     if (!school) {
       throw new NotFoundException("School not found.");
     }

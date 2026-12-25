@@ -236,6 +236,11 @@ export class UpdatePlatformSchoolIdentityDto {
   reason!: string;
 }
 
+export class ActivateSchoolDto {
+  @IsBoolean()
+  discoverable!: boolean;
+}
+
 export class AcceptInvitationDto {
   @IsString()
   @MinLength(1)

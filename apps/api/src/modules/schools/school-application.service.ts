@@ -1398,14 +1398,17 @@ export class SchoolApplicationService {
   }
 
   async suspendSchool(schoolId: string, actor: AuthenticatedUser) {
-    const school = await this.prisma.school.findUnique({ where: { id: schoolId }, select: { id: true, name: true, status: true } });
+    const school = await this.prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { id: true, name: true, status: true, discoverable: true },
+    });
     if (!school) throw new NotFoundException("School not found.");
     if (school.status === SchoolStatus.SUSPENDED) throw new ConflictException("This school is already suspended.");
 
     await this.prisma.$transaction(async (transaction) => {
       await transaction.school.update({
         where: { id: school.id },
-        data: { status: SchoolStatus.SUSPENDED, discoverable: false },
+        data: { status: SchoolStatus.SUSPENDED },
       });
       const revokedGrants = await transaction.teacherSchoolAccessGrant.updateMany({
         where: {
@@ -1432,7 +1435,7 @@ export class SchoolApplicationService {
         },
       });
     });
-    return { id: school.id, name: school.name, status: SchoolStatus.SUSPENDED, discoverable: false };
+    return { id: school.id, name: school.name, status: SchoolStatus.SUSPENDED, discoverable: school.discoverable };
   }
 
   async reactivateSchool(schoolId: string, actor: AuthenticatedUser) {
@@ -1449,7 +1452,7 @@ export class SchoolApplicationService {
     await this.prisma.$transaction(async (transaction) => {
       await transaction.school.update({
         where: { id: school.id },
-        data: { status: SchoolStatus.ACTIVE, discoverable: true },
+        data: { status: SchoolStatus.ACTIVE },
       });
       await transaction.auditEvent.create({
         data: {
@@ -1458,14 +1461,14 @@ export class SchoolApplicationService {
           action: "school.reactivated",
           entityType: "school",
           entityId: school.id,
-          details: { previousStatus: SchoolStatus.SUSPENDED },
+          details: { previousStatus: SchoolStatus.SUSPENDED, discoverable: school.discoverable },
         },
       });
     });
-    return { id: school.id, name: school.name, status: SchoolStatus.ACTIVE, discoverable: true };
+    return { id: school.id, name: school.name, status: SchoolStatus.ACTIVE, discoverable: school.discoverable };
   }
 
-  async activateSchool(schoolId: string, actor: AuthenticatedUser) {
+  async activateSchool(schoolId: string, actor: AuthenticatedUser, discoverable: boolean) {
     const school = await this.prisma.school.findUnique({
       where: { id: schoolId },
       include: {
@@ -1489,14 +1492,14 @@ export class SchoolApplicationService {
     const activeSchool = await this.prisma.$transaction(async (transaction) => {
       const changed = await transaction.school.updateMany({
         where: { id: school.id, status: SchoolStatus.ONBOARDING },
-        data: { status: SchoolStatus.ACTIVE, discoverable: true },
+        data: { status: SchoolStatus.ACTIVE, discoverable },
       });
       if (changed.count !== 1) {
         throw new ConflictException("This school has already changed state.");
       }
       const updated = await transaction.school.findUniqueOrThrow({
         where: { id: school.id },
-        select: { id: true, name: true, slug: true, schoolCode: true },
+        select: { id: true, name: true, slug: true, schoolCode: true, discoverable: true },
       });
       await transaction.schoolApplication.updateMany({
         where: { schoolId: school.id, status: SchoolApplicationStatus.APPROVED },
@@ -1509,7 +1512,7 @@ export class SchoolApplicationService {
           action: "school.activated",
           entityType: "school",
           entityId: school.id,
-          details: { slug: school.slug },
+          details: { slug: school.slug, discoverable },
         },
       });
       return updated;
@@ -1559,9 +1562,12 @@ export class SchoolApplicationService {
     });
   }
 
-  async getDiscoverableSchool(slug: string) {
+  async getSchoolPortal(slug: string) {
     return this.prisma.school.findFirst({
-      where: { slug, status: SchoolStatus.ACTIVE, discoverable: true },
+      where: {
+        slug,
+        status: { in: [SchoolStatus.ONBOARDING, SchoolStatus.ACTIVE] },
+      },
       select: {
         id: true,
         name: true,
@@ -1569,6 +1575,7 @@ export class SchoolApplicationService {
         schoolCode: true,
         location: true,
         schoolType: true,
+        discoverable: true,
       },
     });
   }

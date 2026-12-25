@@ -244,13 +244,19 @@ try {
   assert.equal(activeMembership.status, SchoolMembershipStatus.ACTIVE);
   console.log("PASS invited school administrator accepts and gets an active membership");
 
-  assert.equal(await applications.getDiscoverableSchool(school.slug), null);
-  const activated = await applications.activateSchool(schoolId, verifiedApplicant);
+  const privatePortal = await applications.getSchoolPortal(school.slug);
+  assert.equal(privatePortal?.discoverable, false);
+  assert.equal(
+    (await applications.listDiscoverableSchools(school.schoolCode)).some((entry) => entry.id === schoolId),
+    false,
+  );
+  const activated = await applications.activateSchool(schoolId, verifiedApplicant, true);
   assert.equal(activated.id, schoolId);
-  assert.equal((await applications.getDiscoverableSchool(school.slug))?.id, schoolId);
+  assert.equal((await applications.getSchoolPortal(school.slug))?.id, schoolId);
+  assert.equal((await applications.getSchoolPortal(school.slug))?.discoverable, true);
   const publicSchool = await applications.listDiscoverableSchools(school.schoolCode);
   assert.equal(publicSchool.some((entry) => entry.id === schoolId), true);
-  console.log("PASS school stays private until activation, then appears in public directory search");
+  console.log("PASS activation opts into public discovery; the private portal remains available by direct link");
 
   const schoolSetupData = await schoolSetup.getSetup(school.slug, verifiedAdministrator);
   assert.equal(schoolSetupData.school.organisation.slug, school.organisation.slug);
@@ -303,7 +309,7 @@ try {
   assert.equal(workspaceAfterApproval.schools.find(({ id }) => id === additionalSchool.id).memberships.length, 0);
   console.log("PASS organisation can submit another school for platform review and approval provisions it under the existing organisation");
 
-  await applications.activateSchool(additionalSchool.id, verifiedApplicant);
+  await applications.activateSchool(additionalSchool.id, verifiedApplicant, true);
   const additionalCampus = await prisma.campus.findFirst({
     where: { schoolId: additionalSchool.id },
     select: { id: true },
@@ -825,7 +831,7 @@ try {
   assert.equal(rejectedRecord.status, SchoolApplicationStatus.REJECTED);
   assert.equal(rejectedRecord.organisationId, null);
   assert.equal(rejectedRecord.schoolId, null);
-  assert.equal(await applications.getDiscoverableSchool(`rejected-school-${schoolSlug}`), null);
+  assert.equal(await applications.getSchoolPortal(`rejected-school-${schoolSlug}`), null);
   console.log("PASS rejected application records its reason and provisions no organisation or school");
 } finally {
   const schoolIds = [schoolId, ...additionalSchoolIds, ...externalSchoolIds].filter(Boolean);

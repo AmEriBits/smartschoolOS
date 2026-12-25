@@ -36,14 +36,16 @@ export default async function SchoolWorkspacePage({ params }: Props) {
           <span className="tenant-header-context">School workspace</span>
           <div className="tenant-header-actions">
             <ThemeToggle />
-            <Link className="tenant-switch-link" href="/schools">Change school <span aria-hidden="true">↗</span></Link>
+            <Link className="tenant-switch-link" href={school.discoverable ? "/schools" : "/"}>
+              {school.discoverable ? "Change school" : "SmartSchools home"} <span aria-hidden="true">↗</span>
+            </Link>
           </div>
         </div>
       </header>
 
       <section className="tenant-main">
-        <Link className="portal-back" href="/schools">
-          <span aria-hidden="true">←</span> All schools
+        <Link className="portal-back" href={school.discoverable ? "/schools" : "/"}>
+          <span aria-hidden="true">←</span> {school.discoverable ? "All schools" : "SmartSchools home"}
         </Link>
         <div className="tenant-identity">
           <div className={`tenant-logo tenant-logo-${accent}`}>{initials}</div>
@@ -51,6 +53,9 @@ export default async function SchoolWorkspacePage({ params }: Props) {
             <span className="eyebrow">Welcome to your school</span>
             <h1>{school.name}</h1>
             <p>{school.location} <span>·</span> School code <strong>{school.schoolCode}</strong></p>
+            {school.discoverable === false ? (
+              <p className="tenant-private-note">Private school portal · sign in with an account invited by your school.</p>
+            ) : null}
           </div>
         </div>
 

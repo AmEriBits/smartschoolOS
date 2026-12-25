@@ -4883,6 +4883,11 @@ html[data-theme="dark"] .teacher-notice-success {
   color: #708463;
   font-weight: 650;
 }
+.tenant-identity .tenant-private-note {
+  margin-top: 7px;
+  color: #8a6c38;
+  font-size: 9px;
+}
 
 .tenant-workspace-heading {
   display: flex;

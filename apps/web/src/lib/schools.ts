@@ -7,6 +7,7 @@ export type School = {
   location: string;
   schoolCode: string;
   schoolType: string;
+  discoverable?: boolean;
 };
 
 export function getSchoolInitials(name: string) {

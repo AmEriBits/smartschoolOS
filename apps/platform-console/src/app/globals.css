@@ -273,9 +273,13 @@ button { font: inherit; }
 .status-suspended { background: #f8ece8; color: #a36d5d; }
 .console-date { color: #8b958c; font-size: 8px; white-space: nowrap; }
 .console-row-actions { display: flex; gap: 5px; }
+.console-schools .console-row-actions { flex-wrap: wrap; align-items: center; }
 .console-row-actions button { min-height: 25px; padding: 0 7px; border: 1px solid var(--ss-border); border-radius: 4px; background: #f7fbfb; color: var(--ss-ocean-800); cursor: pointer; font-size: 8px; white-space: nowrap; }
 .console-row-actions button:hover { border-color: #a7d8db; background: var(--ss-turquoise-soft); }
 .console-row-actions .console-danger-action { border-color: #f0dfda; background: #fcf5f2; color: #986457; }
+.console-visibility-choice { display: inline-flex; min-height: 28px; align-items: center; gap: 5px; color: var(--console-muted); cursor: pointer; font-size: 8px; white-space: nowrap; }
+.console-visibility-choice input { accent-color: var(--ss-ocean-800); }
+.console-visibility-choice input:disabled { cursor: wait; }
 .console-school-action-feedback { margin: 6px 0 0; color: var(--console-muted); font-size: 8px; line-height: 1.5; }
 .console-school-action-feedback-success { color: var(--ss-ocean-800); }
 .console-school-action-feedback-error { color: #905b4f; }
@@ -437,6 +441,7 @@ button { font: inherit; }
   border-top: 1px solid var(--console-border);
 }
 .console-school-detail-actions .console-school-action-feedback { flex-basis: 100%; }
+.console-school-detail-actions .console-visibility-choice { flex-basis: 100%; min-height: 24px; font-size: 9px; }
 .console-school-detail-actions button,
 .console-detail-link {
   min-height: 28px;

@@ -48,7 +48,7 @@ npm run db:seed-operator --workspace=@smartschools/api
 
 Existing active operators become super-admins when the role migration is applied, preserving access and allowing a bootstrap administrator to manage accounts. Super-admins can invite individual operators, assign either the `SUPER_ADMIN` or `OPERATOR` role, and revoke access; operators keep school-management permissions but cannot manage operator accounts. Each invitation is delivered by email, and the final active super-admin cannot revoke their own account. Operator actions are audited.
 
-Approval creates a private organisation, its first school, and its first campus. The verified applicant becomes an organisation administrator; the first school administrator is assigned from that account or invited to the administrator email entered on the application. The school becomes publicly discoverable only after its administrator accepts access and an operator activates it.
+Approval creates a private organisation, its first school, and its first campus. The verified applicant becomes an organisation administrator; the first school administrator is assigned from that account or invited to the administrator email entered on the application. After the administrator accepts access, an operator activates the school and chooses whether to list it publicly. Activation and directory visibility are separate.
 
 ## Product direction
 
@@ -83,8 +83,8 @@ Keep student models evidence-based and appropriately scoped; AI recommendations 
 
 - `/schools` lists active, discoverable schools from the API; `/s/[schoolSlug]` is the school-branded workspace chooser.
 - `/schools/new` requires a verified Supabase account and persists a school application in PostgreSQL.
-- The Platform Console reviews applications, provisions organisations, schools, and campuses, records audit events, invites the first school administrator, retries failed invitations, and activates schools.
-- Public school discovery returns only active, discoverable schools. Invited administrators can reach a private workspace through their invitation link without exposing that school in the public directory.
+- The Platform Console reviews applications, provisions organisations, schools, and campuses, records audit events, invites the first school administrator, retries failed invitations, and activates schools as public or private.
+- Public school discovery returns only active, discoverable schools. Active private schools remain reachable by direct portal or invitation link; school records and workspaces still require authenticated membership.
 - A school UUID is an internal identifier. A public slug or school code helps find the school but is never a password. Authentication must verify the user's active school membership and role after school selection.
 - Workspace choices include school administrator, teacher, student and parent/guardian. Transport access is enabled per school rather than shown as a universal role.
 - The Platform Console UI requires Supabase sign-in, and platform data/actions are protected by the API’s active-operator role checks. Super-admin-only endpoints manage operator accounts.

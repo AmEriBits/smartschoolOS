@@ -261,7 +261,9 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
       ) : (
         <>
           <p className="sign-in-auth-context">
-            Use your {school?.name ?? "school"} account. Your role is checked against its membership records.
+            {school?.discoverable === false
+              ? `Private portal for ${school.name}. Sign in with an account invited by the school; your role is verified against its membership records.`
+              : `Use your ${school?.name ?? "school"} account. Your role is checked against its membership records.`}
           </p>
           <form className="sign-in-form" onSubmit={handleSignIn}>
             <label>
