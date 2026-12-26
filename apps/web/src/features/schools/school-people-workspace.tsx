@@ -9,6 +9,7 @@ import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 
 type PeopleData = {
   school: { id: string; name: string; slug: string; status: string };
@@ -143,6 +144,7 @@ function parseCsv(text: string) {
 
 export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
+  const cacheKey = `school-people:${schoolSlug}`;
   const [session, setSession] = useState<Session | null>(null);
   const [people, setPeople] = useState<PeopleData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -154,7 +156,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [importType, setImportType] = useState<"students" | "teachers">("students");
   const [transferStudentId, setTransferStudentId] = useState("");
 
-  const loadPeople = useCallback(async (accessToken: string) => {
+  const loadPeople = useCallback(async (accessToken: string, userId: string) => {
     setLoading(true);
     setError("");
     try {
@@ -166,13 +168,15 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         },
       );
       setPeople(data);
+      setCachedView(cacheKey, userId, data);
     } catch (loadError) {
       setPeople(null);
       setError(loadError instanceof Error ? loadError.message : "Could not load school people.");
+      clearCachedView(cacheKey, userId);
     } finally {
       setLoading(false);
     }
-  }, [schoolSlug]);
+  }, [cacheKey, schoolSlug]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -182,21 +186,31 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
       if (sessionError) setError(sessionError.message);
       setSession(data.session);
       setAuthLoading(false);
-      if (data.session) void loadPeople(data.session.access_token);
+      if (data.session) {
+        setPeople(getCachedView<PeopleData>(cacheKey, data.session.user.id) ?? null);
+        void loadPeople(data.session.access_token, data.session.user.id);
+      } else {
+        setPeople(null);
+      }
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
       if (event === "TOKEN_REFRESHED") return;
-      setPeople(null);
       setError("");
-      if (nextSession) void loadPeople(nextSession.access_token);
+      if (nextSession) {
+        setPeople(getCachedView<PeopleData>(cacheKey, nextSession.user.id) ?? null);
+        void loadPeople(nextSession.access_token, nextSession.user.id);
+      } else {
+        clearCachedView(cacheKey);
+        setPeople(null);
+      }
     });
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadPeople, supabase]);
+  }, [cacheKey, loadPeople, supabase]);
 
   async function mutate(
     path: string,
@@ -225,7 +239,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
             ? "Guardian linked to this child using their existing school account."
             : "Guardian invitation sent."
         : label);
-      await loadPeople(session.access_token);
+      await loadPeople(session.access_token, session.user.id);
     } catch (mutationError) {
       setError(mutationError instanceof Error ? mutationError.message : `Could not ${label.toLowerCase()}.`);
     } finally {
@@ -253,7 +267,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setNotice(result.requiresSignIn
         ? "Teacher access is ready. They should sign in with their existing account to accept it."
         : "Teacher invitation sent.");
-      await loadPeople(session.access_token);
+      await loadPeople(session.access_token, session.user.id);
     }).catch((inviteError: unknown) => {
       setError(inviteError instanceof Error ? inviteError.message : "Could not invite this teacher.");
     }).finally(() => setBusy(""));
@@ -347,7 +361,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         : `Imported ${result.imported} ${importType}.${signInNote}`);
       if (failedInvites.length) setError(failedInvites.map((invite) => `${invite.email}: ${invite.error ?? "Invitation failed"}`).join(" "));
       form.reset();
-      await loadPeople(session.access_token);
+      await loadPeople(session.access_token, session.user.id);
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : "Could not import this CSV.");
     } finally {
@@ -370,7 +384,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         },
       );
       setNotice("Teacher assignment removed");
-      await loadPeople(session.access_token);
+      await loadPeople(session.access_token, session.user.id);
     } catch (removeError) {
       setError(removeError instanceof Error ? removeError.message : "Could not remove teacher assignment.");
     } finally {
@@ -396,7 +410,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
       );
       setIssuedCredentials(credentials);
       setNotice(`Sign-in credentials issued for ${credentials.student.firstName} ${credentials.student.lastName}.`);
-      await loadPeople(session.access_token);
+      await loadPeople(session.access_token, session.user.id);
     } catch (issueError) {
       setError(issueError instanceof Error ? issueError.message : "Could not issue student sign-in.");
     } finally {
@@ -419,7 +433,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         },
       );
       setNotice("Teacher invitation sent");
-      await loadPeople(session.access_token);
+      await loadPeople(session.access_token, session.user.id);
     } catch (retryError) {
       setError(retryError instanceof Error ? retryError.message : "Could not resend teacher invitation.");
     } finally {
@@ -443,7 +457,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         },
       );
       setNotice("Teacher access ended; any cross-school grants were revoked.");
-      await loadPeople(session.access_token);
+      await loadPeople(session.access_token, session.user.id);
     } catch (endError) {
       setError(endError instanceof Error ? endError.message : "Could not end teacher access.");
     } finally {
@@ -467,7 +481,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
   if (!people) {
     return (
       <PeopleMessage title="Could not open people and classes" message={error || "Your account may not have administrator access to this school."}>
-        <button className="setup-button" onClick={() => void loadPeople(session.access_token)} type="button">Try again</button>
+        <button className="setup-button" onClick={() => void loadPeople(session.access_token, session.user.id)} type="button">Try again</button>
         <button className="setup-link-button" onClick={() => void supabase.auth.signOut()} type="button">Sign out</button>
       </PeopleMessage>
     );

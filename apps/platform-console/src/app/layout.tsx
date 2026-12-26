@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DeploymentUpdateToast } from "@smartschools/ui/deployment-update-toast";
 import "@smartschools/ui/styles.css";
 import { ThemeScript } from "@smartschools/ui/theme-script";
 import "./globals.css";
@@ -13,6 +14,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <head><ThemeScript /></head>
       <body>
+        <DeploymentUpdateToast initialVersion={process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "local"} />
         {children}
       </body>
     </html>

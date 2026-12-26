@@ -55,6 +55,34 @@ test("console signed-out state is usable", async ({ page }) => {
   expect(overflow).toBe(false);
 });
 
+test("deployment update notice waits for the user to choose Update now", async ({ page }, testInfo) => {
+  let versionChecks = 0;
+  await page.route("**/api/app-version", async (route) => {
+    versionChecks += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ version: "new-test-deployment" }),
+    });
+  });
+  const versionCheck = page.waitForResponse((response) => response.url().endsWith("/api/app-version"));
+  await page.goto("http://localhost:3003/pricing", { waitUntil: "domcontentloaded" });
+  await page.bringToFront();
+  await versionCheck;
+
+  const notice = page.getByRole("status").filter({ hasText: "A new version of SmartSchools is available." });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  const checksBeforeUpdate = versionChecks;
+  const updateButton = notice.getByRole("button", { name: "Update now" });
+  if (testInfo.project.name === "mobile") {
+    await updateButton.dispatchEvent("click");
+  } else {
+    await updateButton.click();
+  }
+  await expect.poll(() => versionChecks).toBeGreaterThan(checksBeforeUpdate);
+  await expect(notice).toBeVisible();
+});
+
 test("onboarding progress explains the current step", async ({ page }) => {
   await page.goto("http://localhost:3003/schools/new", { waitUntil: "domcontentloaded" });
   await expect(page.getByText("Step 1 of 3")).toBeVisible({ timeout: 15_000 });
@@ -142,6 +170,33 @@ test("verified signup callback shows success and returns to school application",
   await expect(verificationPage).toHaveURL("http://localhost:3003/schools/new");
 });
 
+test("onboarding dropdowns close after selecting an option", async ({ page }) => {
+  const userId = "00000000-0000-4000-8000-000000000007";
+  const email = "dropdown-applicant@example.test";
+  await mockVerifiedSignup(page, email, userId);
+  await page.route("**/api/school-applications/mine", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+  });
+
+  await page.goto("http://localhost:3003/schools/new", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("Test-password-123!");
+  await page.getByRole("button", { name: /Create account/ }).click();
+  await expect(page.getByText("Tell us about your organisation and school.")).toBeVisible();
+
+  const schoolType = page.getByRole("combobox").first();
+  await schoolType.click();
+  await page.getByRole("option", { name: "Other" }).click();
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await expect(page.getByLabel("Please specify the school type")).toBeVisible();
+
+  const ownershipType = page.getByRole("combobox").nth(1);
+  await ownershipType.click();
+  await page.getByRole("option", { name: "Public" }).click();
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await expect(ownershipType).toContainText("Public");
+});
+
 test("saved application status stays gated until the application finishes loading", async ({ page }) => {
   const userId = "00000000-0000-4000-8000-000000000004";
   const email = "review-applicant@example.test";
@@ -180,6 +235,76 @@ test("saved application status stays gated until the application finishes loadin
   await expect(page.getByText("Loading your application")).toBeVisible();
   await expect(page.getByText("Tell us about your organisation and school.")).not.toBeVisible();
   await expect(page.getByRole("heading", { name: "Your application is in review." })).toBeVisible();
+});
+
+test("an invalid Supabase session returns onboarding to account creation", async ({ page }) => {
+  const userId = "00000000-0000-4000-8000-000000000008";
+  const email = "deleted-applicant@example.test";
+  await mockVerifiedSignup(page, email, userId);
+  await page.route("**/auth/v1/logout*", async (route) => {
+    await route.fulfill({ status: 204 });
+  });
+  await page.route("**/api/school-applications/mine", async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "The Supabase access token is invalid or expired." }),
+    });
+  });
+
+  await page.goto("http://localhost:3003/schools/new", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("Test-password-123!");
+  await page.getByRole("button", { name: /Create account/ }).click();
+
+  await expect(page.getByRole("heading", { name: "Start with a verified account." })).toBeVisible();
+  await expect(page.getByText(/previous session is no longer valid/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Create account/ })).toBeVisible();
+});
+
+test("active application links directly to its school administrator portal", async ({ page }) => {
+  const userId = "00000000-0000-4000-8000-000000000006";
+  const email = "active-applicant@example.test";
+  await mockVerifiedSignup(page, email, userId);
+  await page.route("**/api/school-applications/mine", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "active-application",
+        status: "ACTIVE",
+        organisationName: "Northstar Learning",
+        schoolName: "Northstar Academy",
+        firstCampusName: "Main Campus",
+        schoolAddress: "1 Learning Way",
+        location: "Lagos",
+        schoolType: "Secondary school",
+        ownershipType: "Private",
+        administratorEmail: email,
+        contactName: "School Representative",
+        contactPhone: "+2348000000000",
+        registrationNumber: null,
+        officialDomain: null,
+        rejectionReason: null,
+        expiresAt: null,
+        school: {
+          slug: "northstar-academy",
+          schoolCode: "SS-12345678",
+          organisation: { slug: "northstar-learning" },
+        },
+      }),
+    });
+  });
+
+  await page.goto("http://localhost:3003/schools/new", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("Test-password-123!");
+  await page.getByRole("button", { name: /Create account/ }).click();
+
+  await expect(page.getByRole("heading", { name: "Your school is active." })).toBeVisible();
+  await expect(page.getByText("Step 3 of 3 — your school is active.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open school administrator dashboard/ }))
+    .toHaveAttribute("href", "/s/northstar-academy/workspace/school-admin/dashboard");
 });
 
 test("expired verification callback explains the problem and offers a resend action when signed in", async ({ page }) => {

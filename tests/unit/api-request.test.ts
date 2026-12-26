@@ -40,6 +40,20 @@ describe("apiRequest", () => {
     await expect(apiRequest("/test")).rejects.toThrow("School not found.");
   });
 
+  it("preserves HTTP status codes on API errors", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ message: "The Supabase access token is invalid or expired." }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ));
+
+    await expect(apiRequest("/test")).rejects.toMatchObject({
+      status: 401,
+      message: "The Supabase access token is invalid or expired.",
+    });
+  });
+
   it("does not expose JSON parsing syntax errors", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response("<html>server unavailable</html>", { status: 200 }),

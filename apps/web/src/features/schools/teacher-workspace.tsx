@@ -8,6 +8,7 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 
 type Assignment = {
   id: string;
@@ -109,6 +110,7 @@ function formatDate(value: string) {
 export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const authGeneration = useRef(0);
+  const cacheKey = `teacher-workspace:${schoolSlug}`;
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceData | null>(null);
   const [selected, setSelected] = useState<AssignmentDetail | null>(null);
@@ -119,7 +121,7 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadWorkspace = useCallback(async (accessToken: string, generation: number) => {
+  const loadWorkspace = useCallback(async (accessToken: string, generation: number, userId: string) => {
     try {
       const data = await apiRequest<TeacherWorkspaceData>(
         `/schools/${encodeURIComponent(schoolSlug)}/teacher/workspace`,
@@ -127,13 +129,15 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
       );
       if (generation !== authGeneration.current) return;
       setWorkspace(data);
+      setCachedView(cacheKey, userId, data);
       setError("");
     } catch (loadError) {
       if (generation !== authGeneration.current) return;
       setWorkspace(null);
+      clearCachedView(cacheKey, userId);
       setError(loadError instanceof Error ? loadError.message : "Could not load your teacher workspace.");
     }
-  }, [schoolSlug]);
+  }, [cacheKey, schoolSlug]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -146,18 +150,23 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
       }
       const generation = ++authGeneration.current;
       setSession(nextSession);
-      setWorkspace(null);
       setSelected(null);
       setError("");
       setNotice("");
       setAuthLoading(false);
-      if (nextSession) void loadWorkspace(nextSession.access_token, generation);
+      if (nextSession) {
+        setWorkspace(getCachedView<TeacherWorkspaceData>(cacheKey, nextSession.user.id) ?? null);
+        void loadWorkspace(nextSession.access_token, generation, nextSession.user.id);
+      } else {
+        clearCachedView(cacheKey);
+        setWorkspace(null);
+      }
     });
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadWorkspace, supabase]);
+  }, [cacheKey, loadWorkspace, supabase]);
 
   async function openAssignment(assignmentId: string) {
     if (!session) return;

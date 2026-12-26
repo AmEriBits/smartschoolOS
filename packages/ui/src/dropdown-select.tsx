@@ -200,7 +200,10 @@ export function DropdownSelect({
               data-active={index === activeIndex ? "true" : undefined}
               id={`${listboxId}-option-${index}`}
               key={`${option.value}-${index}`}
-              onClick={() => selectOption(option)}
+              onClick={(event) => {
+                event.preventDefault();
+                selectOption(option);
+              }}
               onPointerMove={() => setActiveIndex(index)}
               role="option"
             >

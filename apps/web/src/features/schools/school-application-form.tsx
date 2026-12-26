@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -10,7 +11,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { PasswordInput } from "@smartschools/ui/password-input";
-import { apiRequest } from "@/lib/api";
+import { ApiRequestError, apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
 
@@ -39,6 +40,8 @@ type SchoolApplication = {
   expiresAt: string | null;
   school?: { slug: string; schoolCode: string; organisation: { slug: string } } | null;
 };
+
+const submittedApplicationCache = new Map<string, SchoolApplication>();
 
 export function SchoolApplicationForm() {
   const [supabase] = useState(getSupabaseBrowserClient);
@@ -69,6 +72,7 @@ export function SchoolApplicationForm() {
   const [busy, setBusy] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [error, setError] = useState("");
+  const [sessionRecoveryNotice, setSessionRecoveryNotice] = useState("");
   const [message, setMessage] = useState("");
   const [verificationSent, setVerificationSent] = useState(false);
   const [emailVerificationToast, setEmailVerificationToast] = useState<{
@@ -76,6 +80,52 @@ export function SchoolApplicationForm() {
     message: string;
   } | null>(null);
   const verificationChannel = useRef<BroadcastChannel | null>(null);
+
+  const recoverFromInvalidSession = useCallback(async (currentSession: Session) => {
+    if (!supabase) return;
+
+    submittedApplicationCache.delete(currentSession.user.id);
+    setApplication(null);
+    setApplicationLoading(false);
+    setApplicationLoadError("");
+    setAuthMode("sign-up");
+    setEmail(currentSession.user.email ?? "");
+    setPassword("");
+    setAdministratorEmail(null);
+    setOrganisationName("");
+    setSchoolName("");
+    setFirstCampusName("Main Campus");
+    setSchoolAddress("");
+    setLocation("");
+    setSchoolType("");
+    setOtherSchoolType("");
+    setOwnershipType("");
+    setOtherOwnershipType("");
+    setRegistrationNumber("");
+    setOfficialDomain("");
+    setContactName("");
+    setContactPhone("");
+    setError("");
+    setMessage("");
+    setVerificationSent(false);
+
+    let signOutIssue = "";
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+      if (signOutError) signOutIssue = signOutError.message;
+    } catch (signOutError) {
+      signOutIssue = signOutError instanceof Error
+        ? signOutError.message
+        : "The saved session could not be cleared.";
+    }
+
+    setSession(null);
+    setSessionRecoveryNotice(
+      signOutIssue
+        ? `Your previous session is no longer valid. We attempted to clear it, but Supabase reported: ${signOutIssue}. You can try creating a new account or signing in again.`
+        : "Your previous session is no longer valid. This can happen if its Supabase account was deleted. You are signed out; create a new account or sign in again.",
+    );
+  }, [supabase]);
 
   useEffect(() => {
     if (!supabase) {
@@ -92,7 +142,11 @@ export function SchoolApplicationForm() {
         return;
       }
       setSession(data.session);
-      setApplicationLoading(Boolean(data.session));
+      const cachedApplication = data.session
+        ? submittedApplicationCache.get(data.session.user.id)
+        : undefined;
+      setApplication(cachedApplication ?? null);
+      setApplicationLoading(Boolean(data.session && !cachedApplication));
       setAuthLoading(false);
     });
 
@@ -104,6 +158,7 @@ export function SchoolApplicationForm() {
       setError("");
       setMessage("");
       if (event === "SIGNED_IN") {
+        setSessionRecoveryNotice("");
         setApplicationLoading(true);
         setApplicationLoadError("");
       }
@@ -111,6 +166,7 @@ export function SchoolApplicationForm() {
         setPasswordRecovery(true);
       }
       if (!nextSession) {
+        submittedApplicationCache.clear();
         setApplication(null);
         setAdministratorEmail(null);
         setApplicationLoading(false);
@@ -230,6 +286,11 @@ export function SchoolApplicationForm() {
     })
       .then((record) => {
         if (active) {
+          if (record && record.status !== "DRAFT") {
+            submittedApplicationCache.set(session.user.id, record);
+          } else {
+            submittedApplicationCache.delete(session.user.id);
+          }
           setApplication(record);
           setApplicationLoading(false);
           setApplicationLoadError("");
@@ -255,8 +316,15 @@ export function SchoolApplicationForm() {
           }
         }
       })
-      .catch((requestError: unknown) => {
+      .catch(async (requestError: unknown) => {
         if (active) {
+          if (
+            requestError instanceof ApiRequestError &&
+            requestError.status === 401
+          ) {
+            await recoverFromInvalidSession(session);
+            return;
+          }
           setApplicationLoadError(
             requestError instanceof Error ? requestError.message : "Could not load your application.",
           );
@@ -267,7 +335,7 @@ export function SchoolApplicationForm() {
     return () => {
       active = false;
     };
-  }, [applicationLoadRetry, session]);
+  }, [applicationLoadRetry, recoverFromInvalidSession, session]);
 
   async function handleAuthentication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -282,6 +350,7 @@ export function SchoolApplicationForm() {
     setBusy(true);
     setError("");
     setMessage("");
+    setSessionRecoveryNotice("");
     try {
       if (authMode === "sign-up") {
         const { data, error: authError } = await supabase.auth.signUp({
@@ -425,6 +494,10 @@ export function SchoolApplicationForm() {
       setApplication(saved);
       setMessage("Draft saved. It will remain available for 30 days.");
     } catch (requestError) {
+      if (requestError instanceof ApiRequestError && requestError.status === 401) {
+        await recoverFromInvalidSession(session);
+        return;
+      }
       setError(requestError instanceof Error ? requestError.message : "Could not save the draft.");
     } finally {
       setBusy(false);
@@ -461,8 +534,17 @@ export function SchoolApplicationForm() {
         },
       );
       setApplication(submitted);
+      if (submitted.status === "DRAFT") {
+        submittedApplicationCache.delete(session.user.id);
+      } else {
+        submittedApplicationCache.set(session.user.id, submitted);
+      }
       setMessage("Your application has been submitted for platform review.");
     } catch (requestError) {
+      if (requestError instanceof ApiRequestError && requestError.status === 401) {
+        await recoverFromInvalidSession(session);
+        return;
+      }
       setError(requestError instanceof Error ? requestError.message : "Could not submit the application.");
     } finally {
       setBusy(false);
@@ -492,7 +574,13 @@ export function SchoolApplicationForm() {
       ? "Step 1 of 3 — add the school details and representative information."
       : currentStep === 2
         ? "Step 2 of 3 — verify the account and complete platform review."
-        : "Step 3 of 3 — configure campuses, academics and subject offerings.";
+        : application?.status === "ACTIVE"
+          ? "Step 3 of 3 — your school is active. Continue to the school administrator portal."
+          : "Step 3 of 3 — configure campuses, academics and subject offerings.";
+  const isCurrentUserAdministrator = Boolean(
+    session?.user.email &&
+    application?.administratorEmail.toLowerCase() === session.user.email.toLowerCase(),
+  );
 
   return (
     <div className="onboarding-layout">
@@ -615,7 +703,9 @@ export function SchoolApplicationForm() {
                   : application.status === "PROVISIONING"
                     ? "Your organisation and first school are being provisioned."
                     : application.status === "ACTIVE"
-                      ? "Your school is active and available through its private workspace and public directory where configured."
+                        ? isCurrentUserAdministrator
+                          ? "Your school is active. Continue to the administrator portal to access your workspace and finish school setup."
+                          : `Your school is active. The administrator invitation is for ${application.administratorEmail}. Continue to the portal and sign in with that account.`
                       : application.status === "EXPIRED"
                         ? "This application is no longer active. Submit a new application if you still want to proceed."
                         : application.rejectionReason || "Contact the SmartSchools team if you need more information."}
@@ -645,6 +735,20 @@ export function SchoolApplicationForm() {
                 </Link>
                 <Link className="text-link" href={`/s/${application.school.slug}/workspace/school-admin`}>
                   Open school workspace <span aria-hidden="true">↗</span>
+                </Link>
+              </div>
+            ) : null}
+            {application.school && application.status === "ACTIVE" ? (
+              <div className="onboarding-actions">
+                <Link
+                  className="button button-dark"
+                  href={isCurrentUserAdministrator
+                    ? `/s/${encodeURIComponent(application.school.slug)}/workspace/school-admin/dashboard`
+                    : `/s/${encodeURIComponent(application.school.slug)}/workspace/school-admin`}
+                >
+                  {isCurrentUserAdministrator
+                    ? "Open school administrator dashboard"
+                    : "Go to administrator sign-in"} <span aria-hidden="true">→</span>
                 </Link>
               </div>
             ) : null}
@@ -893,6 +997,11 @@ export function SchoolApplicationForm() {
               required
               value={password}
             />
+            {sessionRecoveryNotice ? (
+              <div className="onboarding-message onboarding-success" role="status">
+                {sessionRecoveryNotice}
+              </div>
+            ) : null}
             {error ? <div className="onboarding-message onboarding-error" role="alert">{error}</div> : null}
             {message ? <div className="onboarding-message onboarding-success" role="status">{message}</div> : null}
             {verificationSent ? (

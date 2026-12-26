@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "@smartschools/ui/styles.css";
+import { DeploymentUpdateToast } from "@smartschools/ui/deployment-update-toast";
 import { ThemeScript } from "@smartschools/ui/theme-script";
 import "./globals.css";
 
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
     >
       <head><ThemeScript /></head>
       <body className="min-h-full flex flex-col">
+        <DeploymentUpdateToast initialVersion={process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "local"} />
         {children}
       </body>
     </html>

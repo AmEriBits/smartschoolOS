@@ -6,6 +6,7 @@ import { PasswordInput } from "@smartschools/ui/password-input";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 import type { School } from "@/lib/schools";
 import type { WorkspaceId } from "@/lib/workspaces";
 
@@ -33,6 +34,7 @@ type Props = {
 
 export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
   const [supabase] = useState(getSupabaseBrowserClient);
+  const accessCacheKey = `workspace-access:${schoolSlug}:${workspace.id}`;
   const [session, setSession] = useState<Session | null>(null);
   const [access, setAccess] = useState<MembershipAccess | null>(null);
   const [email, setEmail] = useState("");
@@ -52,23 +54,31 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
       if (!active) return;
       if (sessionError) setError(sessionError.message);
       setSession(data.session);
+      setAccess(data.session
+        ? getCachedView<MembershipAccess>(accessCacheKey, data.session.user.id) ?? null
+        : null);
       setAuthLoading(false);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
-      setAccess(null);
+      if (event === "TOKEN_REFRESHED") return;
+      setAccess(nextSession
+        ? getCachedView<MembershipAccess>(accessCacheKey, nextSession.user.id) ?? null
+        : null);
       setError("");
       verifiedToken.current = null;
+      if (!nextSession) clearCachedView(accessCacheKey);
     });
 
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [supabase]);
+  }, [accessCacheKey, supabase]);
 
   useEffect(() => {
     if (!session || verifiedToken.current === session.access_token) return;
@@ -83,11 +93,16 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
         body: JSON.stringify({ schoolSlug, role: workspace.id }),
       },
     )
-      .then((result) => {
-        if (active) setAccess(result);
+    .then((result) => {
+      if (active) {
+        setAccess(result);
+        setCachedView(accessCacheKey, session.user.id, result);
+      }
       })
       .catch((requestError: unknown) => {
         if (active) {
+        clearCachedView(accessCacheKey, session.user.id);
+        setAccess(null);
           setError(requestError instanceof Error ? requestError.message : "Could not verify school membership.");
         }
       });
@@ -95,7 +110,7 @@ export function WorkspaceSignIn({ school, schoolSlug, workspace }: Props) {
     return () => {
       active = false;
     };
-  }, [schoolSlug, session, workspace.id]);
+  }, [accessCacheKey, schoolSlug, session, workspace.id]);
 
   async function handleSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

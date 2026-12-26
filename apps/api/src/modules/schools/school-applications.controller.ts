@@ -40,7 +40,7 @@ export class SchoolApplicationsController {
 
   @Get("mine")
   getLatest(@Req() request: AuthenticatedRequest) {
-    return this.applications.getLatestApplication(request.user.id);
+    return this.applications.getLatestApplication(request.user);
   }
 
   @Get(":id")

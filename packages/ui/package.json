@@ -33,6 +33,10 @@
       "types": "./dist/password-input.d.ts",
       "default": "./dist/password-input.js"
     },
+    "./deployment-update-toast": {
+      "types": "./dist/deployment-update-toast.d.ts",
+      "default": "./dist/deployment-update-toast.js"
+    },
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

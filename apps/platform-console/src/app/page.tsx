@@ -161,6 +161,9 @@ export default function PlatformConsolePage() {
   const [session, setSession] = useState<Session | null>(null);
   const [applications, setApplications] = useState<Application[]>([]);
   const [applicationDetail, setApplicationDetail] = useState<Application | null>(null);
+  const [applicationToReject, setApplicationToReject] = useState<Application | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [rejectionError, setRejectionError] = useState("");
   const [schools, setSchools] = useState<School[]>([]);
   const [visibilityChoices, setVisibilityChoices] = useState<Record<string, boolean>>({});
   const [organisations, setOrganisations] = useState<Organisation[]>([]);
@@ -529,50 +532,75 @@ export default function PlatformConsolePage() {
     }
   }
 
-  async function reviewApplication(application: Application, action: "approve" | "reject") {
+  async function approveApplication(application: Application) {
     if (!session) return;
-    const reason =
-      action === "reject"
-        ? window.prompt("Enter a reason to share with the applicant:")
-        : undefined;
-    if (action === "reject" && !reason?.trim()) return;
 
     setBusyId(application.id);
     setError("");
     setNotice("");
     let actionError = "";
     try {
-      if (action === "approve") {
-        const result = await apiRequest<{
-          schoolCode: string;
-          administratorEmail: string;
-          invitationStatus: "INVITED" | "ALREADY_AUTHENTICATED" | "INVITE_FAILED";
-        }>(
-          `/platform/school-applications/${application.id}/approve`,
-          session.access_token,
-          { method: "POST" },
-        );
-        setNotice(
-          result.invitationStatus === "INVITED"
-            ? `School approved. Code ${result.schoolCode} was assigned and an invitation was sent to ${result.administratorEmail}.`
-            : result.invitationStatus === "INVITE_FAILED"
-              ? `School approved. Code ${result.schoolCode} was assigned, but the invitation to ${result.administratorEmail} failed. Retry it from the school list.`
-              : `School approved. Code ${result.schoolCode} was assigned; ${result.administratorEmail} is already the verified first administrator.`,
-        );
-      } else {
-        await apiRequest(
-          `/platform/school-applications/${application.id}/reject`,
-          session.access_token,
-          { method: "POST", body: JSON.stringify({ reason }) },
-        );
-        setNotice("The application was rejected and the reason was recorded.");
-      }
+      const result = await apiRequest<{
+        schoolCode: string;
+        administratorEmail: string;
+        invitationStatus: "INVITED" | "ALREADY_AUTHENTICATED" | "INVITE_FAILED";
+      }>(
+        `/platform/school-applications/${application.id}/approve`,
+        session.access_token,
+        { method: "POST" },
+      );
+      setNotice(
+        result.invitationStatus === "INVITED"
+          ? `School approved. Code ${result.schoolCode} was assigned and an invitation was sent to ${result.administratorEmail}.`
+          : result.invitationStatus === "INVITE_FAILED"
+            ? `School approved. Code ${result.schoolCode} was assigned, but the invitation to ${result.administratorEmail} failed. Retry it from the school list.`
+            : `School approved. Code ${result.schoolCode} was assigned; ${result.administratorEmail} is already the verified first administrator.`,
+      );
     } catch (requestError) {
       actionError = requestError instanceof Error ? requestError.message : "Could not review this application.";
     } finally {
       await loadDashboard(session.access_token);
       if (!actionError) setApplicationDetail(null);
       if (actionError) setError(actionError);
+      setBusyId("");
+    }
+  }
+
+  function requestApplicationRejection(application: Application) {
+    setApplicationToReject(application);
+    setRejectionReason("");
+    setRejectionError("");
+    setError("");
+  }
+
+  async function rejectApplication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !applicationToReject) return;
+
+    const reason = rejectionReason.trim();
+    if (reason.length < 3) {
+      setRejectionError("Enter a reason of at least 3 characters.");
+      return;
+    }
+
+    setBusyId(applicationToReject.id);
+    setRejectionError("");
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(
+        `/platform/school-applications/${applicationToReject.id}/reject`,
+        session.access_token,
+        { method: "POST", body: JSON.stringify({ reason }) },
+      );
+      setNotice("The application was rejected and the reason was saved to its record.");
+      setApplicationToReject(null);
+      setRejectionReason("");
+      setApplicationDetail(null);
+      await loadDashboard(session.access_token);
+    } catch (requestError) {
+      setRejectionError(requestError instanceof Error ? requestError.message : "Could not reject this application.");
+    } finally {
       setBusyId("");
     }
   }
@@ -982,8 +1010,8 @@ export default function PlatformConsolePage() {
                                   >
                                     {busyId === `details-${application.id}` ? "Loading…" : "Review details"}
                                   </button>
-                                  <button disabled={busyId === application.id} onClick={() => void reviewApplication(application, "approve")} type="button">Approve</button>
-                                  <button className="console-danger-action" disabled={busyId === application.id} onClick={() => void reviewApplication(application, "reject")} type="button">Reject</button>
+                                  <button disabled={busyId === application.id} onClick={() => void approveApplication(application)} type="button">Approve</button>
+                                  <button className="console-danger-action" disabled={busyId === application.id} onClick={() => requestApplicationRejection(application)} type="button">Reject</button>
                                 </div>
                               </td>
                             </tr>
@@ -994,6 +1022,51 @@ export default function PlatformConsolePage() {
                   ) : (
                     <p className="console-empty">{error ? "Applications could not be loaded." : "No applications are waiting for review."}</p>
                   )}
+                  {applicationToReject ? (
+                    <form
+                      className="console-application-rejection"
+                      onSubmit={(event) => void rejectApplication(event)}
+                    >
+                      <div>
+                        <span className="console-eyebrow">REJECTION REASON</span>
+                        <h3>Reject {applicationToReject.schoolName}?</h3>
+                        <p>The applicant will see this reason on their application status page.</p>
+                      </div>
+                      <label htmlFor="application-rejection-reason">Reason for rejection</label>
+                      <textarea
+                        autoFocus
+                        id="application-rejection-reason"
+                        maxLength={500}
+                        minLength={3}
+                        onChange={(event) => setRejectionReason(event.target.value)}
+                        placeholder="Explain what needs to be corrected or provided."
+                        required
+                        rows={4}
+                        value={rejectionReason}
+                      />
+                      {rejectionError ? <p className="console-error" role="alert">{rejectionError}</p> : null}
+                      <div className="console-application-rejection-actions">
+                        <button
+                          disabled={busyId === applicationToReject.id}
+                          onClick={() => {
+                            setApplicationToReject(null);
+                            setRejectionReason("");
+                            setRejectionError("");
+                          }}
+                          type="button"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="console-danger-action"
+                          disabled={busyId === applicationToReject.id}
+                          type="submit"
+                        >
+                          {busyId === applicationToReject.id ? "Rejecting…" : "Reject application"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
                   {applicationDetail ? (
                     <article className="console-application-detail" aria-labelledby="application-detail-heading">
                       <div className="console-panel-heading">
@@ -1019,13 +1092,13 @@ export default function PlatformConsolePage() {
                       <div className="console-row-actions">
                         <button
                           disabled={busyId === applicationDetail.id}
-                          onClick={() => void reviewApplication(applicationDetail, "approve")}
+                          onClick={() => void approveApplication(applicationDetail)}
                           type="button"
                         >Approve and provision</button>
                         <button
                           className="console-danger-action"
                           disabled={busyId === applicationDetail.id}
-                          onClick={() => void reviewApplication(applicationDetail, "reject")}
+                          onClick={() => requestApplicationRejection(applicationDetail)}
                           type="button"
                         >Reject application</button>
                       </div>

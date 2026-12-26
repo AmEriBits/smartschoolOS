@@ -5,14 +5,19 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import type { School } from "@/lib/schools";
 import { getSchoolInitials } from "@/lib/schools";
+import { getCachedView, setCachedView } from "@/lib/view-cache";
+
+type DirectoryResult = {
+  query: string;
+  schools: School[];
+  error: string;
+};
 
 export function SchoolDirectory() {
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<{
-    query: string;
-    schools: School[];
-    error: string;
-  } | null>(null);
+  const [result, setResult] = useState<DirectoryResult | null>(() =>
+    getCachedView<DirectoryResult>("school-directory:", "public") ?? null,
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -21,7 +26,11 @@ export function SchoolDirectory() {
       signal: controller.signal,
       cache: "no-store",
     })
-      .then((schools) => setResult({ query, schools, error: "" }))
+      .then((schools) => {
+        const nextResult = { query, schools, error: "" };
+        setResult(nextResult);
+        setCachedView(`school-directory:${query}`, "public", nextResult);
+      })
       .catch((requestError: unknown) => {
         if (!controller.signal.aborted) {
           setResult({
@@ -46,7 +55,11 @@ export function SchoolDirectory() {
         <span className="visually-hidden">Search schools</span>
         <input
           autoComplete="off"
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            const nextQuery = event.target.value;
+            setQuery(nextQuery);
+            setResult(getCachedView<DirectoryResult>(`school-directory:${nextQuery}`, "public") ?? null);
+          }}
           placeholder="Search by school name, city or school code"
           type="search"
           value={query}

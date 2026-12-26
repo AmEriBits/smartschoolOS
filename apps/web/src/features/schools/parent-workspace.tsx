@@ -7,6 +7,7 @@ import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 
 type Child = {
   school: { id: string; name: string; slug: string };
@@ -30,12 +31,13 @@ type ParentData = { children: Child[] };
 
 export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
+  const cacheKey = `parent-workspace:${schoolSlug}`;
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<ParentData | null>(null);
   const [loading, setLoading] = useState(() => Boolean(supabase));
   const [error, setError] = useState("");
 
-  const load = useCallback(async (token: string) => {
+  const load = useCallback(async (token: string, userId: string) => {
     setLoading(true);
     setError("");
     try {
@@ -44,14 +46,16 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
         cache: "no-store",
       });
       setData(result);
+      setCachedView(cacheKey, userId, result);
       setError("");
     } catch (requestError) {
       setData(null);
+      clearCachedView(cacheKey, userId);
       setError(requestError instanceof Error ? requestError.message : "Could not load your family workspace.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cacheKey]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -60,19 +64,27 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       if (!active) return;
       if (sessionError) setError(sessionError.message);
       setSession(result.session);
-      if (result.session) void load(result.session.access_token);
+      if (result.session) {
+        setData(getCachedView<ParentData>(cacheKey, result.session.user.id) ?? null);
+        void load(result.session.access_token, result.session.user.id);
+      }
       else setLoading(false);
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
       if (!active || event === "INITIAL_SESSION") return;
       setSession(next);
       if (event === "TOKEN_REFRESHED") return;
-      setData(null);
-      if (next) void load(next.access_token);
-      else setLoading(false);
+      if (next) {
+        setData(getCachedView<ParentData>(cacheKey, next.user.id) ?? null);
+        void load(next.access_token, next.user.id);
+      } else {
+        clearCachedView(cacheKey);
+        setData(null);
+        setLoading(false);
+      }
     });
     return () => { active = false; subscription.unsubscribe(); };
-  }, [load, supabase]);
+  }, [cacheKey, load, supabase]);
 
   async function signOut() {
     if (!supabase) return;
@@ -96,7 +108,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       <div className="student-content">
         <Link className="student-back-link" href={`/s/${encodeURIComponent(schoolSlug)}`}>← School workspace</Link>
         {error ? <div className="student-notice student-notice-error" role="alert">{error}</div> : null}
-        {loading ? <section className="student-empty-state" role="status"><p>Loading your family workspace…</p></section> : !session ? (
+        {loading && !data ? <section className="student-empty-state" role="status"><p>Loading your family workspace…</p></section> : !session ? (
           <section className="student-empty-state">
             <span className="student-state-icon">♡</span>
             <h1>Stay connected to your child’s school.</h1>

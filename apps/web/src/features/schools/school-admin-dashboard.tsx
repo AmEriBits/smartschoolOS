@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 
 type DashboardData = {
   school: {
@@ -47,13 +48,14 @@ function formatDate(value: string) {
 
 export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
+  const cacheKey = `school-admin-dashboard:${schoolSlug}`;
   const [session, setSession] = useState<Session | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const loadDashboard = useCallback(async (accessToken: string) => {
+  const loadDashboard = useCallback(async (accessToken: string, userId: string) => {
     setLoading(true);
     setError("");
     try {
@@ -65,6 +67,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
         },
       );
       setDashboard(data);
+      setCachedView(cacheKey, userId, data);
     } catch (loadError) {
       setError(
         loadError instanceof Error
@@ -72,10 +75,11 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
           : "Could not load the school dashboard.",
       );
       setDashboard(null);
+      clearCachedView(cacheKey, userId);
     } finally {
       setLoading(false);
     }
-  }, [schoolSlug]);
+  }, [cacheKey, schoolSlug]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -86,7 +90,12 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
       if (sessionError) setError(sessionError.message);
       setSession(data.session);
       setAuthLoading(false);
-      if (data.session) void loadDashboard(data.session.access_token);
+      if (data.session) {
+        setDashboard(getCachedView<DashboardData>(cacheKey, data.session.user.id) ?? null);
+        void loadDashboard(data.session.access_token, data.session.user.id);
+      } else {
+        setDashboard(null);
+      }
     });
 
     const {
@@ -95,16 +104,21 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
       if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
       if (event === "TOKEN_REFRESHED") return;
-      setDashboard(null);
       setError("");
-      if (nextSession) void loadDashboard(nextSession.access_token);
+      if (nextSession) {
+        setDashboard(getCachedView<DashboardData>(cacheKey, nextSession.user.id) ?? null);
+        void loadDashboard(nextSession.access_token, nextSession.user.id);
+      } else {
+        clearCachedView(cacheKey);
+        setDashboard(null);
+      }
     });
 
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadDashboard, supabase]);
+  }, [cacheKey, loadDashboard, supabase]);
 
   if (!supabase) {
     return <DashboardMessage title="Sign-in is not configured" message="Set the public Supabase URL and publishable key for this app before opening the school dashboard." />;
@@ -124,7 +138,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
   if (!dashboard) {
     return (
       <DashboardMessage title="Could not open the dashboard" message={error || "Your account may not have administrator access to this school."}>
-        <button className="button button-dark" onClick={() => session && void loadDashboard(session.access_token)} type="button">
+        <button className="button button-dark" onClick={() => session && void loadDashboard(session.access_token, session.user.id)} type="button">
           Try again
         </button>
         <button className="dashboard-signout-link" onClick={() => void supabase?.auth.signOut()} type="button">

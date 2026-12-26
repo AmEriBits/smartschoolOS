@@ -7,6 +7,7 @@ import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 
 type OrganisationSchool = {
   id: string;
@@ -64,6 +65,7 @@ type CreationMode = "campus" | "school";
 
 export function OrganisationSchoolsManager({ organisationSlug }: { organisationSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
+  const cacheKey = `organisation-schools:${organisationSlug}`;
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState<OrganisationWorkspace | null>(null);
   const [creationMode, setCreationMode] = useState<CreationMode>("campus");
@@ -110,19 +112,35 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
       if (active) {
         setSession(data.session);
         setAdministratorEmail(data.session?.user.email ?? "");
-        if (!data.session) setLoading(false);
+        if (data.session) {
+          const cached = getCachedView<OrganisationWorkspace>(cacheKey, data.session.user.id);
+          setWorkspace(cached ?? null);
+          setLoading(!cached);
+        } else {
+          setLoading(false);
+        }
       }
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
+      if (event === "TOKEN_REFRESHED") return;
       if (nextSession?.user.email) setAdministratorEmail((current) => current || nextSession.user.email || "");
-      if (!nextSession) setLoading(false);
+      if (nextSession) {
+        const cached = getCachedView<OrganisationWorkspace>(cacheKey, nextSession.user.id);
+        setWorkspace(cached ?? null);
+        setLoading(!cached);
+      } else {
+        clearCachedView(cacheKey);
+        setWorkspace(null);
+        setLoading(false);
+      }
     });
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [supabase]);
+  }, [cacheKey, supabase]);
 
   const fetchWorkspace = useCallback((accessToken: string) => {
     return apiRequest<OrganisationWorkspace>(`/organisations/${encodeURIComponent(organisationSlug)}/schools`, {
@@ -137,6 +155,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
     void fetchWorkspace(session.access_token).then((result) => {
       if (active) {
         setWorkspace(result);
+        setCachedView(cacheKey, session.user.id, result);
         setCampusSchoolId((current) => current || result.schools[0]?.id || "");
         const firstTeacher = result.teacherAccess?.teachers[0];
         setGrantTeacherId((current) => current || firstTeacher?.id || "");
@@ -145,16 +164,22 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
         )?.id || "");
       }
     }).catch((loadError: unknown) => {
-      if (active) setError(loadError instanceof Error ? loadError.message : "Could not load this organisation.");
+      if (active) {
+        setWorkspace(null);
+        clearCachedView(cacheKey, session.user.id);
+        setError(loadError instanceof Error ? loadError.message : "Could not load this organisation.");
+      }
     }).finally(() => {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [fetchWorkspace, session]);
+  }, [cacheKey, fetchWorkspace, session]);
 
   async function reloadWorkspace(accessToken: string) {
+    if (!session) return;
     const result = await fetchWorkspace(accessToken);
     setWorkspace(result);
+    setCachedView(cacheKey, session.user.id, result);
     setCampusSchoolId((current) => current || result.schools[0]?.id || "");
     setGrantTeacherId((current) =>
       result.teacherAccess?.teachers.some((teacher) => teacher.id === current)
@@ -325,7 +350,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
     }
   }
 
-  if (loading) {
+  if (loading && !workspace) {
     return <div className="organisation-management-card" role="status">Loading your organisation workspace…</div>;
   }
 

@@ -8,6 +8,7 @@ import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { PasswordInput } from "@smartschools/ui/password-input";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 
 type SharedWork = {
   id: string;
@@ -59,6 +60,7 @@ function formatDate(value: string) {
 export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const authGeneration = useRef(0);
+  const cacheKey = `student-workspace:${schoolSlug}`;
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState<StudentWorkspaceData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -66,7 +68,7 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadWorkspace = useCallback(async (accessToken: string, generation: number) => {
+  const loadWorkspace = useCallback(async (accessToken: string, generation: number, userId: string) => {
     try {
       const data = await apiRequest<StudentWorkspaceData>(
         `/schools/${encodeURIComponent(schoolSlug)}/student/workspace`,
@@ -74,13 +76,15 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       );
       if (generation !== authGeneration.current) return;
       setWorkspace(data);
+      setCachedView(cacheKey, userId, data);
       setError("");
     } catch (loadError) {
       if (generation !== authGeneration.current) return;
       setWorkspace(null);
+      clearCachedView(cacheKey, userId);
       setError(loadError instanceof Error ? loadError.message : "Could not load your student workspace.");
     }
-  }, [schoolSlug]);
+  }, [cacheKey, schoolSlug]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -93,17 +97,22 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       }
       const generation = ++authGeneration.current;
       setSession(nextSession);
-      setWorkspace(null);
       setError("");
       setNotice("");
       setAuthLoading(false);
-      if (nextSession) void loadWorkspace(nextSession.access_token, generation);
+      if (nextSession) {
+        setWorkspace(getCachedView<StudentWorkspaceData>(cacheKey, nextSession.user.id) ?? null);
+        void loadWorkspace(nextSession.access_token, generation, nextSession.user.id);
+      } else {
+        clearCachedView(cacheKey);
+        setWorkspace(null);
+      }
     });
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadWorkspace, supabase]);
+  }, [cacheKey, loadWorkspace, supabase]);
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,7 +140,7 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
         },
       );
       setNotice("Password updated. Your student workspace is ready.");
-      await loadWorkspace(session.access_token, authGeneration.current);
+      await loadWorkspace(session.access_token, authGeneration.current, session.user.id);
       formElement.reset();
     } catch (passwordError) {
       setError(passwordError instanceof Error ? passwordError.message : "Could not update your password.");

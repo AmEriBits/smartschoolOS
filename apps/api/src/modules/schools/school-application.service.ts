@@ -292,30 +292,93 @@ export class SchoolApplicationService {
     return application;
   }
 
-  async getLatestApplication(userId: string) {
-    return this.prisma.schoolApplication.findFirst({
-      where: { applicantAuthId: userId },
+  async getLatestApplication(user: AuthenticatedUser) {
+    const applicationSelect = {
+      id: true,
+      organisationName: true,
+      schoolName: true,
+      firstCampusName: true,
+      schoolAddress: true,
+      location: true,
+      schoolType: true,
+      ownershipType: true,
+      registrationNumber: true,
+      officialDomain: true,
+      contactName: true,
+      contactPhone: true,
+      contactEmail: true,
+      administratorEmail: true,
+      status: true,
+      rejectionReason: true,
+      createdAt: true,
+      school: { select: { slug: true, schoolCode: true, organisation: { select: { slug: true } } } },
+    } satisfies Prisma.SchoolApplicationSelect;
+
+    const application = await this.prisma.schoolApplication.findFirst({
+      where: { applicantAuthId: user.id },
       orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        organisationName: true,
-        schoolName: true,
-        firstCampusName: true,
-        schoolAddress: true,
-        location: true,
-        schoolType: true,
-        ownershipType: true,
-        registrationNumber: true,
-        officialDomain: true,
-        contactName: true,
-        contactPhone: true,
-        contactEmail: true,
-        administratorEmail: true,
-        status: true,
-        rejectionReason: true,
-        createdAt: true,
-        school: { select: { slug: true, schoolCode: true, organisation: { select: { slug: true } } } },
+      select: applicationSelect,
+    });
+    if (application || !user.email || !user.emailConfirmedAt) return application;
+
+    const verifiedEmail = user.email.trim().toLowerCase();
+    const recoverable = await this.prisma.schoolApplication.findFirst({
+      where: {
+        contactEmail: { equals: verifiedEmail, mode: "insensitive" },
+        status: {
+          in: [SchoolApplicationStatus.DRAFT, SchoolApplicationStatus.PENDING_REVIEW],
+        },
       },
+      orderBy: { updatedAt: "desc" },
+      select: { id: true, applicantAuthId: true },
+    });
+    if (!recoverable) return null;
+    if (recoverable.applicantAuthId === user.id) {
+      return this.prisma.schoolApplication.findUnique({
+        where: { id: recoverable.id },
+        select: applicationSelect,
+      });
+    }
+
+    await this.prisma.$transaction(async (transaction) => {
+      await upsertProfileForAuthUser(transaction, user.id, verifiedEmail);
+      const claimed = await transaction.schoolApplication.updateMany({
+        where: {
+          id: recoverable.id,
+          applicantAuthId: recoverable.applicantAuthId,
+          contactEmail: { equals: verifiedEmail, mode: "insensitive" },
+          status: {
+            in: [SchoolApplicationStatus.DRAFT, SchoolApplicationStatus.PENDING_REVIEW],
+          },
+        },
+        data: { applicantAuthId: user.id },
+      });
+      if (claimed.count === 0) {
+        const alreadyRecovered = await transaction.schoolApplication.findFirst({
+          where: { id: recoverable.id, applicantAuthId: user.id },
+          select: { id: true },
+        });
+        if (!alreadyRecovered) {
+          throw new ConflictException("Your application changed while your account was being restored. Reload and try again.");
+        }
+        return;
+      }
+
+      await transaction.auditEvent.create({
+        data: {
+          actorAuthId: user.id,
+          actorEmail: verifiedEmail,
+          action: "school.application.account_recovered",
+          entityType: "school_application",
+          entityId: recoverable.id,
+          details: { previousApplicantAuthId: recoverable.applicantAuthId },
+        },
+      });
+    });
+
+    return this.prisma.schoolApplication.findUnique({
+      where: { id: recoverable.id },
+      select: applicationSelect,
     });
   }
 

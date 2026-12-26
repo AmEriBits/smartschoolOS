@@ -9,6 +9,7 @@ import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
 
 type SetupData = {
   school: { id: string; name: string; slug: string; status: "ONBOARDING" | "ACTIVE" };
@@ -26,6 +27,7 @@ function dateLabel(value: string) {
 
 export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
+  const cacheKey = `school-setup:${schoolSlug}`;
   const [session, setSession] = useState<Session | null>(null);
   const [setup, setSetup] = useState<SetupData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -34,7 +36,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadSetup = useCallback(async (accessToken: string) => {
+  const loadSetup = useCallback(async (accessToken: string, userId: string) => {
     setLoading(true);
     setError("");
     try {
@@ -43,12 +45,15 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
         cache: "no-store",
       });
       setSetup(data);
+      setCachedView(cacheKey, userId, data);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load school setup.");
+      setSetup(null);
+      clearCachedView(cacheKey, userId);
     } finally {
       setLoading(false);
     }
-  }, [schoolSlug]);
+  }, [cacheKey, schoolSlug]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -58,21 +63,31 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
       if (sessionError) setError(sessionError.message);
       setSession(data.session);
       setAuthLoading(false);
-      if (data.session) void loadSetup(data.session.access_token);
+      if (data.session) {
+        setSetup(getCachedView<SetupData>(cacheKey, data.session.user.id) ?? null);
+        void loadSetup(data.session.access_token, data.session.user.id);
+      } else {
+        setSetup(null);
+      }
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "INITIAL_SESSION") return;
       setSession(nextSession);
       if (event === "TOKEN_REFRESHED") return;
-      setSetup(null);
       setError("");
-      if (nextSession) void loadSetup(nextSession.access_token);
+      if (nextSession) {
+        setSetup(getCachedView<SetupData>(cacheKey, nextSession.user.id) ?? null);
+        void loadSetup(nextSession.access_token, nextSession.user.id);
+      } else {
+        clearCachedView(cacheKey);
+        setSetup(null);
+      }
     });
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadSetup, supabase]);
+  }, [cacheKey, loadSetup, supabase]);
 
   async function save(path: string, payload: Record<string, string | boolean | number>, event: FormEvent<HTMLFormElement>, label: string) {
     event.preventDefault();
@@ -88,7 +103,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
         body: JSON.stringify(payload),
       });
       setNotice(`${label} saved.`);
-      await loadSetup(session.access_token);
+      await loadSetup(session.access_token, session.user.id);
       form.reset();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : `Could not save ${label.toLocaleLowerCase()}.`);
@@ -110,7 +125,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
   }
   if (!setup) {
     return <SetupMessage title="Could not open school setup" message={error || "Your account may not have administrator access to this school."}>
-      <button className="setup-button" onClick={() => void loadSetup(session.access_token)} type="button">Try again</button>
+      <button className="setup-button" onClick={() => void loadSetup(session.access_token, session.user.id)} type="button">Try again</button>
       <button className="setup-link-button" onClick={() => void supabase.auth.signOut()} type="button">Sign out</button>
     </SetupMessage>;
   }

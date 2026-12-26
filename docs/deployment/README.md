@@ -139,6 +139,8 @@ The intended backend is a NestJS modular monolith with tenant-aware identity and
 
 The Next.js website and school entry (`apps/web`) are deployed at [smartschool-os-chi.vercel.app](https://smartschool-os-chi.vercel.app). Its Vercel project uses `apps/web` as the Root Directory. Configure its public API and Supabase Auth variables before using onboarding or sign-in.
 
+The web app and Platform Console compare the current Vercel deployment ID with the version loaded in each open tab. They check on startup, when a tab becomes active, and once per minute. After a deployment, users see an update notice and can choose **Update now** to reload; the app never refreshes them automatically. No extra Vercel environment variable is required.
+
 In Supabase Authentication → URL Configuration, keep the Site URL set to the school website origin and add `https://smartschool-os-chi.vercel.app/schools/new*` to Redirect URLs. School representative verification emails return to `/schools/new?email_verified=1`; the confirmation template must preserve Supabase's requested redirect. Add the deployed Platform Console origin to Redirect URLs as well when deploying that app.
 
 The Platform Console (`apps/platform-console`) runs locally at `http://localhost:3002` and is not deployed. Deploy it only after setting its public API/Auth variables and confirming the API’s operator roles, `PLATFORM_CONSOLE_URL`, and CORS configuration.
