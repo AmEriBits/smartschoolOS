@@ -124,6 +124,9 @@ model SchoolApplication {
   reviewedAt         DateTime?
   reviewedByAuthId   String?                 @db.Uuid
   rejectionReason    String?
+  supersedesApplicationId String? @db.Uuid
+  supersedesApplication SchoolApplication? @relation("ApplicationRevisions", fields: [supersedesApplicationId], references: [id], onDelete: SetNull)
+  revisions          SchoolApplication[]     @relation("ApplicationRevisions")
   expiresAt          DateTime?
   schoolId           String?                 @unique @db.Uuid
   school             School?                 @relation(fields: [schoolId], references: [id])
@@ -135,6 +138,7 @@ model SchoolApplication {
   @@index([status, createdAt])
   @@index([applicantAuthId, status])
   @@index([organisationId, status])
+  @@index([supersedesApplicationId])
 }
 
 model Organisation {

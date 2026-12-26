@@ -59,6 +59,14 @@ export default async function SchoolWorkspacePage({ params }: Props) {
           </div>
         </div>
 
+        {school.status === "SUSPENDED" ? (
+          <div className="onboarding-message onboarding-error" role="status">
+            <h2>School workspace suspended</h2>
+            <p>This school’s workspace is temporarily unavailable. Contact your school administrator or SmartSchools support for an update.</p>
+          </div>
+        ) : (
+          <>
+
         <div className="tenant-workspace-heading">
           <div>
             <span className="eyebrow">Choose your workspace</span>
@@ -88,6 +96,8 @@ export default async function SchoolWorkspacePage({ params }: Props) {
             school administrator if transport access is available.
           </p>
         </div>
+          </>
+        )}
         <p className="tenant-preview-note">
           School membership is checked before access. School records and operational workspaces will be introduced in later phases.
         </p>

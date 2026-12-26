@@ -52,7 +52,7 @@ export class SchoolApplicationService {
     const existing = await this.prisma.schoolApplication.findFirst({
       where: { applicantAuthId: user.id, status: SchoolApplicationStatus.DRAFT },
       orderBy: { updatedAt: "desc" },
-      select: { id: true },
+      select: { id: true, supersedesApplicationId: true },
     });
 
     const data = {
@@ -153,13 +153,13 @@ export class SchoolApplicationService {
   ) {
     const draft = await this.prisma.schoolApplication.findFirst({
       where: { id: draftId, applicantAuthId: user.id, status: SchoolApplicationStatus.DRAFT },
-      select: { id: true },
+      select: { id: true, supersedesApplicationId: true },
     });
     if (!draft) {
       throw new NotFoundException("Saved school application draft not found.");
     }
 
-    const application = await this.submitApplication(user, input);
+    const application = await this.submitApplication(user, input, draft.supersedesApplicationId ?? undefined);
     await this.prisma.schoolApplication.delete({ where: { id: draft.id } });
     return application;
   }
@@ -198,6 +198,7 @@ export class SchoolApplicationService {
             contactEmail: original.contactEmail,
             administratorEmail: original.administratorEmail,
             rejectionReason: original.rejectionReason,
+            supersedesApplicationId: original.id,
             status: SchoolApplicationStatus.DRAFT,
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
           },
@@ -227,7 +228,7 @@ export class SchoolApplicationService {
     }
   }
 
-  async submitApplication(user: AuthenticatedUser, input: CreateSchoolApplicationDto) {
+  async submitApplication(user: AuthenticatedUser, input: CreateSchoolApplicationDto, supersedesApplicationId?: string) {
     const applicantEmail = user.email;
     if (!applicantEmail || !user.emailConfirmedAt) {
       throw new ForbiddenException("Verify your email address before submitting a school application.");
@@ -290,6 +291,7 @@ export class SchoolApplicationService {
           contactEmail: applicantEmail,
           administratorEmail: input.administratorEmail.trim().toLowerCase(),
           applicantAuthId: user.id,
+          supersedesApplicationId,
           expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         },
         select: {
@@ -997,11 +999,35 @@ export class SchoolApplicationService {
   }
 
   async listPendingApplications() {
-    return this.listApplicationsByStatus(SchoolApplicationStatus.PENDING_REVIEW);
+    const applications = await this.listApplicationsByStatus(SchoolApplicationStatus.PENDING_REVIEW);
+    return applications.map(({ applicantAuthId: _applicantAuthId, ...application }) => application);
   }
 
   async listRejectedApplications() {
-    return this.listApplicationsByStatus(SchoolApplicationStatus.REJECTED);
+    const rejected = await this.listApplicationsByStatus(SchoolApplicationStatus.REJECTED);
+    if (!rejected.length) return [];
+    const later = await this.prisma.schoolApplication.findMany({
+      where: {
+        applicantAuthId: { in: [...new Set(rejected.map((entry) => entry.applicantAuthId))] },
+        status: { not: SchoolApplicationStatus.DRAFT },
+        createdAt: { gt: new Date(Math.min(...rejected.map((entry) => entry.createdAt.getTime()))) },
+      },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true, applicantAuthId: true, supersedesApplicationId: true,
+        schoolName: true, organisationName: true, status: true, createdAt: true,
+      },
+    });
+    return rejected.map(({ applicantAuthId, ...entry }) => {
+      const replacement = later.find((candidate) =>
+        candidate.applicantAuthId === applicantAuthId && candidate.createdAt > entry.createdAt &&
+        (candidate.supersedesApplicationId === entry.id ||
+          (!candidate.supersedesApplicationId &&
+            candidate.schoolName.trim().toLowerCase() === entry.schoolName.trim().toLowerCase() &&
+            candidate.organisationName.trim().toLowerCase() === entry.organisationName.trim().toLowerCase())),
+      );
+      return { ...entry, supersededBy: replacement ? { id: replacement.id, status: replacement.status } : null };
+    });
   }
 
   private async listApplicationsByStatus(status: SchoolApplicationStatus) {
@@ -1023,6 +1049,7 @@ export class SchoolApplicationService {
         contactPhone: true,
         contactEmail: true,
         administratorEmail: true,
+        applicantAuthId: true,
         rejectionReason: true,
         reviewedAt: true,
         createdAt: true,
@@ -1429,10 +1456,17 @@ export class SchoolApplicationService {
       take: 20,
       select: { actorEmail: true, details: true, createdAt: true },
     });
+    const lifecycleHistory = await this.prisma.auditEvent.findMany({
+      where: { entityType: "school", entityId: school.id, action: { in: ["school.suspended", "school.reactivated"] } },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { action: true, actorEmail: true, details: true, createdAt: true },
+    });
     const memberships = school.memberships;
     return {
       ...school,
       identityHistory,
+      lifecycleHistory,
       summary: {
         teachers: memberships.filter((membership) => membership.role === SchoolMembershipRole.TEACHER).length,
         students: school.students.length,
@@ -1531,7 +1565,8 @@ export class SchoolApplicationService {
     }
   }
 
-  async suspendSchool(schoolId: string, actor: AuthenticatedUser) {
+  async suspendSchool(schoolId: string, actor: AuthenticatedUser, reason: string) {
+    if (reason.trim().length < 8) throw new BadRequestException("Enter a suspension reason of at least 8 characters.");
     const school = await this.prisma.school.findUnique({
       where: { id: schoolId },
       select: { id: true, name: true, status: true, discoverable: true },
@@ -1565,14 +1600,15 @@ export class SchoolApplicationService {
           action: "school.suspended",
           entityType: "school",
           entityId: school.id,
-          details: { previousStatus: school.status, revokedGrantCount: revokedGrants.count },
+          details: { previousStatus: school.status, revokedGrantCount: revokedGrants.count, reason: reason.trim() },
         },
       });
     });
     return { id: school.id, name: school.name, status: SchoolStatus.SUSPENDED, discoverable: school.discoverable };
   }
 
-  async reactivateSchool(schoolId: string, actor: AuthenticatedUser) {
+  async reactivateSchool(schoolId: string, actor: AuthenticatedUser, reason: string) {
+    if (reason.trim().length < 8) throw new BadRequestException("Enter a reactivation reason of at least 8 characters.");
     const school = await this.prisma.school.findUnique({
       where: { id: schoolId },
       include: { memberships: { where: { role: SchoolMembershipRole.SCHOOL_ADMIN }, select: { status: true }, take: 1 } },
@@ -1595,7 +1631,7 @@ export class SchoolApplicationService {
           action: "school.reactivated",
           entityType: "school",
           entityId: school.id,
-          details: { previousStatus: SchoolStatus.SUSPENDED, discoverable: school.discoverable },
+          details: { previousStatus: SchoolStatus.SUSPENDED, discoverable: school.discoverable, reason: reason.trim() },
         },
       });
     });
@@ -1698,10 +1734,7 @@ export class SchoolApplicationService {
 
   async getSchoolPortal(slug: string) {
     return this.prisma.school.findFirst({
-      where: {
-        slug,
-        status: { in: [SchoolStatus.ONBOARDING, SchoolStatus.ACTIVE] },
-      },
+      where: { slug },
       select: {
         id: true,
         name: true,
@@ -1710,6 +1743,7 @@ export class SchoolApplicationService {
         location: true,
         schoolType: true,
         discoverable: true,
+        status: true,
       },
     });
   }

@@ -24,6 +24,17 @@ export default async function WorkspaceSignInPage({ params }: Props) {
   const school = await getSchoolBySlug(schoolSlug);
   const workspace = getWorkspace(workspaceId);
   if (!workspace) notFound();
+  if (school?.status === "SUSPENDED") {
+    return (
+      <main className="tenant-main">
+        <div className="onboarding-message onboarding-error" role="status">
+          <h1>School workspace suspended</h1>
+          <p>Contact your school administrator or SmartSchools support for an update.</p>
+        </div>
+        <Link className="button button-dark" href={`/s/${school.slug}`}>School status</Link>
+      </main>
+    );
+  }
   const initials = school ? getSchoolInitials(school.name) : "SS";
   const accent = school && school.slug.charCodeAt(0) % 2 ? "blue" : "green";
 

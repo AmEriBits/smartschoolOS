@@ -8,6 +8,7 @@ export type School = {
   schoolCode: string;
   schoolType: string;
   discoverable?: boolean;
+  status?: "ONBOARDING" | "ACTIVE" | "SUSPENDED";
 };
 
 export function getSchoolInitials(name: string) {

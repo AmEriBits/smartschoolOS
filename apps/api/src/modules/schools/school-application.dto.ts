@@ -241,6 +241,13 @@ export class ActivateSchoolDto {
   discoverable!: boolean;
 }
 
+export class SchoolLifecycleReasonDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(500)
+  reason!: string;
+}
+
 export class AcceptInvitationDto {
   @IsString()
   @MinLength(1)

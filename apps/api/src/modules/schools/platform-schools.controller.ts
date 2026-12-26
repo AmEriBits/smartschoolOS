@@ -15,6 +15,7 @@ import { SupabaseAuthGuard } from "../../auth/supabase-auth.guard";
 import {
   ActivateSchoolDto,
   RejectSchoolApplicationDto,
+  SchoolLifecycleReasonDto,
   UpdatePlatformSchoolIdentityDto,
 } from "./school-application.dto";
 import { SchoolApplicationService } from "./school-application.service";
@@ -92,12 +93,12 @@ export class PlatformSchoolsController {
   }
 
   @Post("schools/:id/suspend")
-  suspend(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
-    return this.applications.suspendSchool(id, request.user);
+  suspend(@Param("id", new ParseUUIDPipe()) id: string, @Body() input: SchoolLifecycleReasonDto, @Req() request: AuthenticatedRequest) {
+    return this.applications.suspendSchool(id, request.user, input.reason);
   }
 
   @Post("schools/:id/reactivate")
-  reactivate(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
-    return this.applications.reactivateSchool(id, request.user);
+  reactivate(@Param("id", new ParseUUIDPipe()) id: string, @Body() input: SchoolLifecycleReasonDto, @Req() request: AuthenticatedRequest) {
+    return this.applications.reactivateSchool(id, request.user, input.reason);
   }
 }

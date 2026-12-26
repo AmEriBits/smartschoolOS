@@ -10,6 +10,7 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { PasswordInput } from "@smartschools/ui/password-input";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { SchoolLifecycleDialog } from "./school-lifecycle-dialog";
 
 type Application = {
   id: string;
@@ -28,6 +29,7 @@ type Application = {
   rejectionReason?: string | null;
   reviewedAt?: string | null;
   status?: string;
+  supersededBy?: { id: string; status: string } | null;
   createdAt: string;
 };
 
@@ -67,6 +69,12 @@ type SchoolActionFeedback = {
 };
 
 type SchoolDetail = Omit<School, "memberships"> & {
+  lifecycleHistory: {
+    action: string;
+    actorEmail: string | null;
+    createdAt: string;
+    details: { reason?: string } | null;
+  }[];
   application: {
     id: string;
     status: string;
@@ -165,6 +173,7 @@ export default function PlatformConsolePage() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [rejectedApplications, setRejectedApplications] = useState<Application[]>([]);
   const [showRejectedApplications, setShowRejectedApplications] = useState(false);
+  const [showSupersededApplications, setShowSupersededApplications] = useState(false);
   const [applicationDetail, setApplicationDetail] = useState<Application | null>(null);
   const [applicationToReject, setApplicationToReject] = useState<Application | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -191,6 +200,8 @@ export default function PlatformConsolePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [schoolActionFeedback, setSchoolActionFeedback] = useState<SchoolActionFeedback | null>(null);
+  const [lifecycleAction, setLifecycleAction] = useState<{ school: School; action: "suspend" | "reactivate" } | null>(null);
+  const [lifecycleError, setLifecycleError] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("overview");
   const [schoolDetail, setSchoolDetail] = useState<SchoolDetail | null>(null);
@@ -721,14 +732,22 @@ export default function PlatformConsolePage() {
     }
   }
 
-  async function suspendOrReactivateSchool(school: School, action: "suspend" | "reactivate") {
+  function requestLifecycleAction(school: School, action: "suspend" | "reactivate") {
+    setLifecycleError("");
+    setLifecycleAction({ school, action });
+  }
+
+  async function suspendOrReactivateSchool(school: School, action: "suspend" | "reactivate", reason: string) {
     if (!session) return;
     setBusyId(school.id);
     setError("");
     setNotice("");
     setSchoolActionFeedback(null);
     try {
-      await apiRequest(`/platform/schools/${school.id}/${action}`, session.access_token, { method: "POST" });
+      await apiRequest(`/platform/schools/${school.id}/${action}`, session.access_token, {
+        method: "POST", body: JSON.stringify({ reason }),
+      });
+      setLifecycleAction(null);
       const message = `${school.name} was ${action === "suspend" ? "suspended" : "reactivated"}.`;
       setNotice(message);
       setSchoolActionFeedback({ schoolId: school.id, tone: "success", message });
@@ -737,6 +756,7 @@ export default function PlatformConsolePage() {
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : `Could not ${action} this school.`;
       setError(message);
+      setLifecycleError(message);
       setSchoolActionFeedback({ schoolId: school.id, tone: "error", message });
     } finally {
       setBusyId("");
@@ -775,6 +795,8 @@ export default function PlatformConsolePage() {
   const activeSchools = schools.filter((school) => school.status === "ACTIVE").length;
   const onboardingSchools = schools.filter((school) => school.status === "ONBOARDING").length;
   const suspendedSchools = schools.filter((school) => school.status === "SUSPENDED").length;
+  const currentRejectedApplications = rejectedApplications.filter((entry) => !entry.supersededBy);
+  const visibleRejectedApplications = showSupersededApplications ? rejectedApplications : currentRejectedApplications;
   const searchTerm = schoolSearch.trim().toLocaleLowerCase();
   const filteredSchools = schools.filter((school) => {
     const matchesStatus = schoolStatusFilter === "ALL" || school.status === schoolStatusFilter;
@@ -799,6 +821,17 @@ export default function PlatformConsolePage() {
 
   return (
     <main className="console-shell">
+      {lifecycleAction ? (
+        <SchoolLifecycleDialog
+          key={`${lifecycleAction.school.id}-${lifecycleAction.action}`}
+          action={lifecycleAction.action}
+          busy={busyId === lifecycleAction.school.id}
+          error={lifecycleError}
+          onCancel={() => setLifecycleAction(null)}
+          onConfirm={(reason) => void suspendOrReactivateSchool(lifecycleAction.school, lifecycleAction.action, reason)}
+          schoolName={lifecycleAction.school.name}
+        />
+      ) : null}
       <aside className={`console-sidebar ${session ? "" : "console-sidebar-signed-out"}`}>
         <Link className="console-brand" href="/" aria-label="SmartSchools Platform Console">
           <span className="console-brand-mark brand-symbol" aria-hidden="true" />
@@ -1106,18 +1139,30 @@ export default function PlatformConsolePage() {
                       onClick={() => setShowRejectedApplications((current) => !current)}
                       type="button"
                     >
-                      {showRejectedApplications ? "Hide" : "View"} rejected applications ({rejectedApplications.length})
+                      {showRejectedApplications ? "Hide" : "View"} current rejections ({currentRejectedApplications.length})
+                    </button>
+                    <button
+                      aria-expanded={showSupersededApplications}
+                      onClick={() => {
+                        setShowSupersededApplications((current) => !current);
+                        setShowRejectedApplications(true);
+                      }}
+                      type="button"
+                    >
+                      {showSupersededApplications ? "Show current only" : "Include previous rejections"}
                     </button>
                   </div>
                   {showRejectedApplications ? (
-                    rejectedApplications.length ? (
+                    visibleRejectedApplications.length ? (
                       <div className="console-table-wrap">
                         <table className="console-application-table">
                           <thead><tr><th>School</th><th>Reason</th><th>Reviewed</th><th>Details</th></tr></thead>
                           <tbody>
-                            {rejectedApplications.map((entry) => (
+                            {visibleRejectedApplications.map((entry) => (
                               <tr key={entry.id}>
-                                <td><strong>{entry.schoolName}</strong><br />{entry.organisationName}</td>
+                                <td><strong>{entry.schoolName}</strong><br />{entry.organisationName}
+                                  {entry.supersededBy ? <><br /><small>Superseded · {entry.supersededBy.status.replaceAll("_", " ").toLowerCase()}</small></> : null}
+                                </td>
                                 <td>{entry.rejectionReason || "No reason recorded"}</td>
                                 <td>{entry.reviewedAt ? formatDate(entry.reviewedAt) : "—"}</td>
                                 <td><button onClick={() => void loadApplicationDetail(entry)} type="button">Review details</button></td>
@@ -1261,12 +1306,12 @@ export default function PlatformConsolePage() {
                                       </>
                                     ) : null}
                                     {school.status === "ACTIVE" ? (
-                                      <button className="console-danger-action" disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "suspend")} type="button">
+                                      <button className="console-danger-action" disabled={busyId === school.id} onClick={() => requestLifecycleAction(school, "suspend")} type="button">
                                         {busyId === school.id ? "Suspending…" : "Suspend"}
                                       </button>
                                     ) : null}
                                     {school.status === "SUSPENDED" ? (
-                                      <button disabled={busyId === school.id} onClick={() => void suspendOrReactivateSchool(school, "reactivate")} type="button">
+                                      <button disabled={busyId === school.id} onClick={() => requestLifecycleAction(school, "reactivate")} type="button">
                                         {busyId === school.id ? "Reactivating…" : "Reactivate"}
                                       </button>
                                     ) : null}
@@ -1404,6 +1449,22 @@ export default function PlatformConsolePage() {
                         </CollapsibleSection>
                       ) : null}
 
+                      {schoolDetail.lifecycleHistory.length ? (
+                        <CollapsibleSection
+                          className="console-identity-history"
+                          heading={<div className="console-panel-heading"><div><span className="console-eyebrow">ACTIVITY HISTORY</span><h3>Suspension and reactivation</h3></div></div>}
+                          label="school lifecycle history"
+                        >
+                          {schoolDetail.lifecycleHistory.map((entry, index) => (
+                            <article key={`${entry.createdAt}-${index}`}>
+                              <strong>{entry.action === "school.suspended" ? "School suspended" : "School reactivated"}</strong>
+                              <span>{entry.details?.reason ?? "No reason recorded"}</span>
+                              <small>{formatDate(entry.createdAt)} · {entry.actorEmail ?? "Platform operator"}</small>
+                            </article>
+                          ))}
+                        </CollapsibleSection>
+                      ) : null}
+
                       <div className="console-school-detail-actions">
                         {schoolDetail.memberships.some((membership) =>
                           membership.role === "SCHOOL_ADMIN" && ["INVITE_FAILED", "INVITE_PENDING", "INVITED"].includes(membership.status),
@@ -1438,12 +1499,12 @@ export default function PlatformConsolePage() {
                           </p>
                         ) : null}
                         {schoolDetail.status === "ACTIVE" ? (
-                          <button className="console-danger-action" disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "suspend")} type="button">
+                          <button className="console-danger-action" disabled={busyId === schoolDetail.id} onClick={() => requestLifecycleAction(schoolDetail, "suspend")} type="button">
                             {busyId === schoolDetail.id ? "Suspending…" : "Suspend school"}
                           </button>
                         ) : null}
                         {schoolDetail.status === "SUSPENDED" ? (
-                          <button disabled={busyId === schoolDetail.id} onClick={() => void suspendOrReactivateSchool(schoolDetail, "reactivate")} type="button">
+                          <button disabled={busyId === schoolDetail.id} onClick={() => requestLifecycleAction(schoolDetail, "reactivate")} type="button">
                             {busyId === schoolDetail.id ? "Reactivating…" : "Reactivate school"}
                           </button>
                         ) : null}

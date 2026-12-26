@@ -329,6 +329,45 @@ button { font: inherit; }
 }
 .console-application-rejection-actions button:disabled { cursor: wait; opacity: .6; }
 .console-application-rejection-actions .console-danger-action { border-color: #e5bdb3; background: #fcf1ee; color: #905b4f; }
+
+.console-lifecycle-dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 26px;
+  border: 1px solid var(--console-border, #d5e1e2);
+  border-radius: 16px;
+  background: var(--ss-surface);
+  color: var(--console-ink);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 20%);
+}
+.console-lifecycle-dialog::backdrop { background: rgb(3 30 40 / 48%); }
+.console-lifecycle-dialog form { display: grid; gap: 12px; }
+.console-lifecycle-dialog h2, .console-lifecycle-dialog p { margin: 0; }
+.console-lifecycle-dialog p, .console-lifecycle-dialog small { color: var(--console-muted); line-height: 1.5; }
+.console-lifecycle-dialog label { font-weight: 600; }
+.console-lifecycle-dialog textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--console-border, #d5e1e2);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.console-lifecycle-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.console-lifecycle-actions button {
+  padding: 9px 14px;
+  border: 1px solid var(--console-border, #d5e1e2);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.console-lifecycle-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.console-lifecycle-actions .console-danger-action { color: #905b4f; border-color: #e5bdb3; }
 .console-operators { margin-top: 14px; }
 .console-operator-guidance { margin: -4px 0 14px; color: var(--console-muted); font-size: 9px; line-height: 1.55; }
 .console-operator-invite {
