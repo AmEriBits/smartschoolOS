@@ -50,6 +50,8 @@ type StudentWorkspaceData = {
     lastName: string;
   };
   needsPasswordChange: boolean;
+  suspension?: { notice: string; suspendedAt: string };
+  disciplineNotices?: { id: string; kind: string; notice: string; suspendedAt: string; endsAt: string | null; reviewOutcome: string | null }[];
   classes: StudentClass[];
 };
 
@@ -199,6 +201,12 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
             <p>Check with your school administrator if your student account should have access.</p>
             <button className="student-secondary-button" onClick={() => void signOut()} type="button">Sign out</button>
           </section>
+        ) : workspace?.suspension ? (
+          <section className="student-empty-state" role="status">
+            <h1>Learning access is temporarily suspended.</h1>
+            <p>{workspace.suspension.notice}</p>
+            <p>Contact your school administrator for reinstatement information.</p>
+          </section>
         ) : workspace?.needsPasswordChange ? (
           <section className="student-password-card">
             <span className="student-eyebrow">FIRST SIGN IN</span>
@@ -227,6 +235,15 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
               </div>
             </section>
 
+            {workspace.disciplineNotices?.length ? <section className="student-class-card">
+              <h2>School notices</h2>
+              <ul className="student-shared-work-list">{workspace.disciplineNotices.map((item) => <li key={item.id}>
+                <span className="student-work-type">{item.kind}</span>
+                <div><strong>{formatDate(item.suspendedAt)}</strong><p>{item.notice}</p>
+                  {item.endsAt ? <p>Ends {formatDate(item.endsAt)}</p> : null}
+                  {item.reviewOutcome ? <p>Review: {item.reviewOutcome.toLowerCase()}</p> : null}</div>
+              </li>)}</ul>
+            </section> : null}
             {workspace.classes.length ? (
               <div className="student-class-list">
                 {workspace.classes.map((classItem, classIndex) => (

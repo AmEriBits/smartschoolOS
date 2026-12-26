@@ -8,6 +8,8 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
+import { TeacherPlacementsPanel } from "./teacher-placements-panel";
+import { OrganisationTransferPanel } from "./organisation-transfer-panel";
 
 type OrganisationSchool = {
   id: string;
@@ -538,6 +540,12 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
             <p className="organisation-readonly-note">You can view this organisation and its schools. An organisation administrator can add campuses or request new schools.</p>
           )}
         </CollapsibleSection>
+        {workspace?.capabilities.canManageAdministrators && session ? (
+          <>
+            <OrganisationTransferPanel slug={organisationSlug} token={session.access_token} schools={schools} />
+            <TeacherPlacementsPanel slug={organisationSlug} token={session.access_token} />
+          </>
+        ) : null}
         {teacherAccess ? (
           <CollapsibleSection
             className="organisation-management-card organisation-teacher-access"

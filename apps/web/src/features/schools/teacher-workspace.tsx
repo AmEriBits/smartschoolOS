@@ -84,6 +84,7 @@ type TeacherWorkspaceData = TeacherWorkspaceBase & (
   | {
     accessMode: "HOME";
     assignments: Assignment[];
+    placements?: { id: string; startsAt: string; endsAt: string | null; kind: "TEMPORARY" | "SHARED"; active: boolean; school: { name: string; slug: string } }[];
     schoolAccessGrants: {
     id: string;
     expiresAt: string;
@@ -419,6 +420,15 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
               )}
             </section>
           </div>
+          {workspace.placements?.length ? (
+            <CollapsibleSection className="teacher-access-grants" label="teaching placements"
+              heading={<><span className="teacher-eyebrow">ORGANISATION ACCESS</span><h2>Teaching placements</h2></>}>
+              <ul>{workspace.placements.map((placement) => <li key={placement.id}>
+                <div><strong>{placement.school.name}</strong><span>{formatDate(placement.startsAt)} – {placement.endsAt ? formatDate(placement.endsAt) : "Ongoing"}</span></div>
+                {placement.active ? <Link href={`/s/${encodeURIComponent(placement.school.slug)}/workspace/teacher/dashboard`}>Open teaching space →</Link> : <span>Scheduled</span>}
+              </li>)}</ul>
+            </CollapsibleSection>
+          ) : null}
           {workspace.schoolAccessGrants?.length ? (
             <CollapsibleSection
               className="teacher-access-grants"

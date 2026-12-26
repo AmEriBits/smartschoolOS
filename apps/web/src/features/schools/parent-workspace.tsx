@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FamilyInbox } from "./family-inbox";
 import { useCallback, useEffect, useState } from "react";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
@@ -18,7 +19,10 @@ type Child = {
     id: string;
     firstName: string;
     lastName: string;
-    studentNumber: string | null;
+    studentNumber?: string | null;
+    updates?: { id: string; kind: string; title: string; message: string; createdAt: string }[];
+    cases?: { id: string; kind: string; notice: string; suspendedAt: string; endsAt: string | null;
+      reviewedAt: string | null; reviewOutcome: string | null; appeals: { id: string; status: string; decisionNote: string | null }[] }[];
     enrollments: {
       id: string;
       academicYear: { name: string };
@@ -132,8 +136,12 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
                 <h1>Welcome back.</h1>
                 <p>See your children across schools, with each school’s permissions kept separate.</p>
               </div>
-              <div className="student-summary"><span><strong>{data.children.length}</strong> linked {data.children.length === 1 ? "student" : "students"}</span></div>
+              <div className="student-summary"><span><strong>{data.children.length}</strong> linked {data.children.length === 1 ? "student" : "students"}</span>
+                <button className="student-secondary-button" type="button" disabled={loading || !session}
+                  onClick={() => { if (session) void load(session.access_token, session.user.id); }}>Refresh updates</button>
+              </div>
             </section>
+            {session ? <FamilyInbox token={session.access_token} /> : null}
             {data.children.length ? <div className="student-class-list">
               {data.children.map((child, childIndex) => (
                 <CollapsibleSection
@@ -152,6 +160,16 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
                   label={`${child.student.firstName} ${child.student.lastName} information`}
                   mobileCollapsed={childIndex > 0}
                 >
+                  {child.permissions.communication ? (
+                    <section aria-label={`Updates for ${child.student.firstName}`}>
+                      {child.student.cases?.length ? <div>
+                        <h3>Discipline decisions and appeals</h3>
+                        {child.student.cases.map((record) => <FamilyDisciplineCase key={record.id} record={record}
+                          token={session?.access_token ?? ""} onChanged={() => { if (session) void load(session.access_token, session.user.id); }} />)}
+                      </div> : null}
+
+                    </section>
+                  ) : null}
                   {child.permissions.academic ? child.student.enrollments.length ? (
                     <ul className="student-shared-work-list">
                       {child.student.enrollments.map((enrollment) => <li key={enrollment.id}>
@@ -168,4 +186,35 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       </div>
     </main>
   );
+}
+
+type FamilyCase = NonNullable<Child["student"]["cases"]>[number];
+
+function FamilyDisciplineCase({ record, token, onChanged }: { record: FamilyCase; token: string; onChanged: () => void }) {
+  const [statement, setStatement] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setMessage("");
+    try {
+      await apiRequest(`/parent/discipline/${record.id}/appeals`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ statement }),
+      });
+      setStatement(""); setMessage("Appeal submitted."); onChanged();
+    } catch (issue) { setMessage(issue instanceof Error ? issue.message : "Could not submit appeal."); }
+    finally { setBusy(false); }
+  }
+  const appeal = record.appeals[0];
+  return <article className="student-no-work">
+    <strong>{record.kind.toLowerCase()} · {new Date(record.suspendedAt).toLocaleDateString()}</strong>
+    <p>{record.notice}</p>
+    {record.endsAt ? <p>Ends {new Date(record.endsAt).toLocaleString()}</p> : null}
+    {record.reviewedAt ? <p>Review outcome · {record.reviewOutcome}</p> : null}
+    {appeal ? <p>Appeal · {appeal.status}{appeal.decisionNote ? ` · ${appeal.decisionNote}` : ""}</p> : null}
+    {!appeal && !record.reviewedAt && record.kind !== "WITHDRAWAL" ? <form onSubmit={(event) => void submit(event)}>
+      <label>Appeal statement<textarea value={statement} onChange={(e) => setStatement(e.target.value)} minLength={8} maxLength={2000} required /></label>
+      <button className="student-secondary-button" disabled={busy || !token} type="submit">Submit appeal</button>
+    </form> : null}
+    {message ? <p role="status">{message}</p> : null}
+  </article>;
 }

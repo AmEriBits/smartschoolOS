@@ -20,12 +20,13 @@ import {
   RevokeGuardianRelationshipDto,
   TransferStudentDto,
 } from "./school-people.dto";
+import { NotificationEmailService } from "../schools/notification-email.service";
 import { SchoolPeopleService } from "./school-people.service";
 
 @Controller("schools/:schoolSlug/people")
 @UseGuards(SupabaseAuthGuard)
 export class SchoolPeopleController {
-  constructor(private readonly people: SchoolPeopleService) {}
+  constructor(private readonly people: SchoolPeopleService, private readonly emails: NotificationEmailService) {}
 
   @Get()
   list(@Param("schoolSlug") slug: string, @Req() request: AuthenticatedRequest) {
@@ -78,13 +79,15 @@ export class SchoolPeopleController {
   }
 
   @Post("students/:studentId/transfer")
-  transferStudent(
+  async transferStudent(
     @Param("schoolSlug") slug: string,
     @Param("studentId", new ParseUUIDPipe()) studentId: string,
     @Req() request: AuthenticatedRequest,
     @Body() input: TransferStudentDto,
   ) {
-    return this.people.transferStudent(slug, request.user, studentId, input);
+    const result = await this.people.transferStudent(slug, request.user, studentId, input);
+    await this.emails.dispatch().catch(() => undefined);
+    return result;
   }
 
   @Post("students/:studentId/credentials")

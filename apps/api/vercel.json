@@ -3,6 +3,10 @@
     {
       "path": "/api/internal/cron/invitations/expire",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/internal/cron/transfers/execute",
+      "schedule": "0 0 * * *"
     }
   ]
 }

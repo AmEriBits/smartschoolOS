@@ -827,3 +827,15 @@ html[data-theme="dark"] .console-topbar-actions .ss-theme-toggle {
   .console-school-detail-actions button,
   .console-detail-link { justify-content: center; }
 }
+.home-navigation-dialog {
+  width: min(460px, calc(100vw - 32px)); margin: auto; padding: 24px;
+  border: 1px solid #b6ccc5; border-radius: 16px; background: #fffefa; color: #193c36;
+  box-shadow: 0 18px 60px #102d3040;
+}
+.home-navigation-dialog::backdrop { background: #102d3066; }
+.home-navigation-dialog h2 { font-size: 22px; font-weight: 700; margin: 0 0 8px; }
+.home-navigation-dialog p { font-size: 15px; line-height: 1.5; }
+.home-navigation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.home-navigation-actions button { border: 1px solid #a8c2ba; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.home-navigation-actions button:last-child { background: #075d61; color: white; }
+[data-theme="dark"] .home-navigation-dialog { background: #152823; color: #e5f3ed; }

@@ -22,6 +22,7 @@ import type { AuthenticatedUser } from "../../auth/authenticated-user";
 import { SupabaseAuthService } from "../../auth/supabase-auth.service";
 import { upsertProfileForAuthUser } from "../../database/profile-identity";
 import { PrismaService } from "../../database/prisma.service";
+import { publishStudentFamilyUpdate } from "./student-family-updates";
 import { authorizeSchoolAdmin } from "../schools/authorize-school-admin";
 import type {
   AssignTeacherDto,
@@ -79,6 +80,7 @@ export class SchoolPeopleService {
           where: { schoolId: school.id },
           orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
           include: {
+            discipline: { where: { kind: "SUSPENSION", reinstatedAt: null }, select: { id: true, suspendedAt: true, reason: true, notice: true } },
             loginMembership: {
               select: { status: true, needsPasswordChange: true },
             },
@@ -545,6 +547,10 @@ export class SchoolPeopleService {
               },
             },
           },
+        });
+        await publishStudentFamilyUpdate(transaction, {
+          schoolId: school.id, studentId, kind: "CLASS_TRANSFER", title: "Class placement changed",
+          message: `The student has moved to ${targetClass.grade.name} ${targetClass.name} at ${targetClass.campus.name}.`,
         });
         await this.audit(
           transaction,

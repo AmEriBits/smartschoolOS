@@ -23,6 +23,18 @@ import { InvitationsController } from "./invitations.controller";
 import { InvitationExpiryCronController } from "./invitation-expiry-cron.controller";
 import { PlatformOperatorsController } from "./platform-operators.controller";
 import { PlatformOperatorService } from "./platform-operator.service";
+import { TransferCronController } from "./transfer-cron.controller";
+import { SchoolTransfersController } from "./school-transfers.controller";
+import { FamilyInboxController } from "../school-setup/family-inbox.controller";
+import { FamilyInboxService } from "../school-setup/family-inbox.service";
+import { DisciplineCasesController } from "../school-setup/discipline-cases.controller";
+import { DisciplineCasesService } from "../school-setup/discipline-cases.service";
+import { StudentDisciplineController } from "../school-setup/student-discipline.controller";
+import { StudentDisciplineService } from "../school-setup/student-discipline.service";
+import { TeacherPlacementsService } from "./teacher-placements.service";
+import { TeacherPlacementsController } from "./teacher-placements.controller";
+import { NotificationEmailService } from "./notification-email.service";
+import { SchoolTransfersService } from "./school-transfers.service";
 
 @Module({
   imports: [AuthModule],
@@ -31,9 +43,15 @@ import { PlatformOperatorService } from "./platform-operator.service";
     PlatformOperatorsController,
     SchoolApplicationsController,
     OrganisationsController,
+    SchoolTransfersController,
+    TransferCronController,
+    TeacherPlacementsController,
     SchoolsController,
     SchoolSetupController,
     SchoolPeopleController,
+    StudentDisciplineController,
+    FamilyInboxController,
+    DisciplineCasesController,
     TeacherWorkspaceController,
     StudentWorkspaceController,
     ParentWorkspaceController,
@@ -43,8 +61,14 @@ import { PlatformOperatorService } from "./platform-operator.service";
   ],
   providers: [
     SchoolApplicationService,
+    SchoolTransfersService,
+    TeacherPlacementsService,
+    NotificationEmailService,
     SchoolSetupService,
     SchoolPeopleService,
+    StudentDisciplineService,
+    FamilyInboxService,
+    DisciplineCasesService,
     TeacherWorkspaceService,
     StudentWorkspaceService,
     ParentWorkspaceService,

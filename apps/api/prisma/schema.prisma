@@ -67,6 +67,18 @@ enum EnrollmentStatus {
   ENDED
 }
 
+enum SchoolTransferKind {
+  STUDENT
+  TEACHER
+}
+
+enum SchoolTransferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
 enum TeacherAssignmentStatus {
   ACTIVE
   ENDED
@@ -148,6 +160,7 @@ model Organisation {
   applications SchoolApplication[]
   schools      School[]
   memberships  OrganisationMembership[]
+  schoolTransfers SchoolTransfer[]
   createdAt    DateTime                 @default(now())
   updatedAt    DateTime                 @updatedAt
 }
@@ -217,6 +230,10 @@ model School {
   teacherAssignments    TeacherAssignment[]
   teacherClasswork      TeacherClasswork[]
   teacherAccessGrants   TeacherSchoolAccessGrant[] @relation("TeacherAccessTargetSchool")
+  teacherPlacements     TeacherPlacement[]
+  studentDiscipline     StudentDiscipline[]
+  outgoingTransfers     SchoolTransfer[] @relation("TransferSourceSchool")
+  incomingTransfers     SchoolTransfer[] @relation("TransferTargetSchool")
   createdAt             DateTime                   @default(now())
   updatedAt             DateTime                   @updatedAt
 
@@ -303,6 +320,7 @@ model ClassArm {
   academicYear       AcademicYear        @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
   grade              Grade               @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   subjectOfferings   SubjectOffering[]
+  transferRequests   SchoolTransfer[]
   studentEnrollments StudentEnrollment[]
   teacherAccessGrants TeacherSchoolAccessGrantClass[]
   createdAt          DateTime            @default(now())
@@ -357,6 +375,9 @@ model Student {
   loginMembership SchoolMembership?
   studentProfile  StudentProfile?
   guardianLinks   GuardianRelationship[]
+  familyUpdates   StudentFamilyUpdate[]
+  discipline      StudentDiscipline[]
+  transferRequests SchoolTransfer[] @relation("TransferSourceStudent")
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
 
@@ -427,6 +448,8 @@ model TeacherAssignment {
   schoolId            String             @db.Uuid
   teacherMembershipId String             @db.Uuid
   subjectOfferingId   String             @db.Uuid
+  placementId         String?            @unique @db.Uuid
+  placement           TeacherPlacement?  @relation(fields: [placementId], references: [id], onDelete: Restrict)
   status              TeacherAssignmentStatus @default(ACTIVE)
   endedAt             DateTime?
   endedByAuthId       String?            @db.Uuid
@@ -480,6 +503,7 @@ model SchoolMembership {
   teacherProfile        TeacherProfile?
   guardianRelationships GuardianRelationship[]
   teacherAccessGrants   TeacherSchoolAccessGrant[] @relation("TeacherAccessHomeMembership")
+  transferRequests      SchoolTransfer[] @relation("TransferSourceTeacher")
   roleAssignments       MembershipRole[]
   invitations           Invitation[]
   createdAt             DateTime                   @default(now())
@@ -490,6 +514,48 @@ model SchoolMembership {
   @@unique([schoolId, authUserId, role])
   @@index([authUserId, status])
   @@index([profileId, status])
+}
+
+model SchoolTransfer {
+  id                       String @id @default(uuid()) @db.Uuid
+  organisationId           String @db.Uuid
+  sourceSchoolId           String @db.Uuid
+  targetSchoolId           String @db.Uuid
+  sourceStudentId          String? @db.Uuid
+  sourceTeacherMembershipId String? @db.Uuid
+  targetClassArmId         String? @db.Uuid
+  destinationPersonId      String? @db.Uuid
+  kind                     SchoolTransferKind
+  status                   SchoolTransferStatus @default(PENDING)
+  reason                   String
+  requestedByAuthId        String @db.Uuid
+  reviewedByAuthId         String? @db.Uuid
+  reviewNote               String?
+  effectiveAt              DateTime?
+  agreementTerms           String?
+  guardianNotifiedAt       DateTime?
+  sourceAgreedAt           DateTime?
+  sourceAgreedByAuthId     String? @db.Uuid
+  agreementAcceptedAt      DateTime?
+  executedAt               DateTime?
+  executionError           String?
+  cancelledAt              DateTime?
+  cancelledByAuthId        String? @db.Uuid
+  cancellationReason       String?
+  reviewedAt               DateTime?
+  createdAt                DateTime @default(now())
+  organisation             Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  sourceSchool             School @relation("TransferSourceSchool", fields: [sourceSchoolId], references: [id], onDelete: Restrict)
+  targetSchool             School @relation("TransferTargetSchool", fields: [targetSchoolId], references: [id], onDelete: Restrict)
+  sourceStudent            Student? @relation("TransferSourceStudent", fields: [sourceStudentId], references: [id], onDelete: Restrict)
+  sourceTeacher            SchoolMembership? @relation("TransferSourceTeacher", fields: [sourceTeacherMembershipId], references: [id], onDelete: Restrict)
+  targetClass              ClassArm? @relation(fields: [targetClassArmId], references: [id], onDelete: Restrict)
+
+  @@index([organisationId, status, createdAt])
+  @@index([targetSchoolId, status])
+  @@index([status, executedAt, effectiveAt])
+  @@index([sourceStudentId, status])
+  @@index([sourceTeacherMembershipId, status])
 }
 
 model TeacherSchoolAccessGrant {
@@ -641,4 +707,140 @@ model AuditEvent {
 
   @@index([entityType, entityId, createdAt])
   @@index([actorAuthId, createdAt])
+}
+
+enum StudentDisciplineKind {
+  SUSPENSION
+  WARNING
+  EXPULSION
+  WITHDRAWAL
+}
+
+enum DisciplineAppealStatus {
+  PENDING
+  UPHELD
+  OVERTURNED
+}
+
+model StudentDiscipline {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+  studentId String @db.Uuid
+  reason String
+  notice String
+  kind StudentDisciplineKind @default(SUSPENSION)
+  category String?
+  incidentAt DateTime?
+  endsAt DateTime?
+  reviewDueAt DateTime?
+  reviewedAt DateTime?
+  reviewedByAuthId String? @db.Uuid
+  reviewOutcome String?
+  reviewNotes String?
+  endedEnrollmentIds String[] @db.Uuid
+  suspendedMembershipId String? @db.Uuid
+  previousMembershipStatus SchoolMembershipStatus?
+  appeals DisciplineAppeal[]
+  suspendedByAuthId String @db.Uuid
+  suspendedAt DateTime @default(now())
+  reinstatedAt DateTime?
+  reinstatedByAuthId String? @db.Uuid
+  reinstatementReason String?
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  @@index([schoolId, studentId, reinstatedAt])
+}
+
+model NotificationEmail {
+  id String @id @default(uuid()) @db.Uuid
+  deduplicationKey String @unique
+  recipient String
+  subject String
+  body String
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  claimedAt DateTime?
+  sentAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+  @@index([sentAt, nextAttemptAt])
+}
+
+enum TeacherPlacementKind {
+  TEMPORARY
+  SHARED
+}
+
+enum TeacherPlacementStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model TeacherPlacement {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+  teacherMembershipId String @db.Uuid
+  subjectOfferingId String @db.Uuid
+  startsAt DateTime
+  endsAt DateTime?
+  kind TeacherPlacementKind @default(TEMPORARY)
+  status TeacherPlacementStatus @default(APPROVED)
+  reviewedAt DateTime?
+  reviewedByAuthId String? @db.Uuid
+  reviewNote String?
+  reason String
+  createdByAuthId String @db.Uuid
+  cancelledAt DateTime?
+  cancelledByAuthId String? @db.Uuid
+  createdAt DateTime @default(now())
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  assignment TeacherAssignment?
+  @@index([schoolId, teacherMembershipId, startsAt, endsAt])
+}
+
+model StudentFamilyUpdate {
+  id String @id @default(uuid()) @db.Uuid
+  disciplineId String? @db.Uuid
+  studentId String @db.Uuid
+  schoolId String @db.Uuid
+  kind String
+  title String
+  message String
+  createdAt DateTime @default(now())
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  receipts FamilyMessageReceipt[]
+  @@index([studentId, schoolId, createdAt])
+  @@index([disciplineId])
+}
+
+model DisciplineAppeal {
+  id String @id @default(uuid()) @db.Uuid
+  disciplineId String @db.Uuid
+  guardianAuthId String @db.Uuid
+  statement String
+  status DisciplineAppealStatus @default(PENDING)
+  decisionNote String?
+  decidedByAuthId String? @db.Uuid
+  decidedAt DateTime?
+  createdAt DateTime @default(now())
+  discipline StudentDiscipline @relation(fields: [disciplineId], references: [id], onDelete: Cascade)
+  @@unique([disciplineId, guardianAuthId])
+  @@index([disciplineId, status])
+}
+
+model FamilyMessageReceipt {
+  id String @id @default(uuid()) @db.Uuid
+  updateId String @db.Uuid
+  guardianAuthId String @db.Uuid
+  readAt DateTime?
+  acknowledgedAt DateTime?
+  appealStatement String?
+  appealAt DateTime?
+  appealResponse String?
+  appealReviewedAt DateTime?
+  appealReviewedByAuthId String? @db.Uuid
+  update StudentFamilyUpdate @relation(fields: [updateId], references: [id], onDelete: Cascade)
+  @@unique([updateId, guardianAuthId])
+  @@index([guardianAuthId])
 }

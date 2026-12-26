@@ -71,6 +71,7 @@ export class TeacherWorkspaceService {
         teacherMembershipId: membership.id,
         status: TeacherAssignmentStatus.ACTIVE,
         subjectOffering: { schoolId: school.id },
+        OR: [{ placementId: null }, { placement: { cancelledAt: null, startsAt: { lte: new Date() }, status: "APPROVED", OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] } }],
       },
       orderBy: [
         { subjectOffering: { term: { startsOn: "desc" } } },
@@ -145,12 +146,19 @@ export class TeacherWorkspaceService {
       },
     });
 
+    const placements = await this.prisma.teacherPlacement.findMany({
+      where: { teacherMembershipId: membership.id, cancelledAt: null, status: "APPROVED", OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }],
+        school: { status: SchoolStatus.ACTIVE }, assignment: { status: TeacherAssignmentStatus.ACTIVE } },
+      select: { id: true, startsAt: true, endsAt: true, kind: true, school: { select: { name: true, slug: true } } },
+      orderBy: { startsAt: "asc" },
+    });
     return {
       school: { id: school.id, name: school.name, slug: school.slug },
       teacher: { id: membership.id, email: membership.email },
       accessMode: access.accessMode,
       assignments,
       schoolAccessGrants,
+      placements: placements.map((placement) => ({ ...placement, active: placement.startsAt <= new Date() })),
     };
   }
 
@@ -360,6 +368,18 @@ export class TeacherWorkspaceService {
       return { school, membership, accessMode: "HOME" as const };
     }
 
+    const placement = await this.prisma.teacherPlacement.findFirst({
+      where: {
+        schoolId: school.id, cancelledAt: null, status: "APPROVED", startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }],
+        assignment: { status: TeacherAssignmentStatus.ACTIVE, teacher: {
+          authUserId: user.id, status: SchoolMembershipStatus.ACTIVE, role: "TEACHER",
+          school: { organisationId: school.organisationId, status: SchoolStatus.ACTIVE },
+        } },
+      },
+      select: { assignment: { select: { teacher: { select: { id: true, email: true } } } } },
+    });
+    if (placement?.assignment) return { school, membership: placement.assignment.teacher, accessMode: "HOME" as const };
+
     if (allowReadOnlyGrant) {
       const grant = await this.prisma.teacherSchoolAccessGrant.findFirst({
         where: {
@@ -442,6 +462,7 @@ export class TeacherWorkspaceService {
         teacherMembershipId,
         status: TeacherAssignmentStatus.ACTIVE,
         subjectOffering: { schoolId },
+        OR: [{ placementId: null }, { placement: { cancelledAt: null, startsAt: { lte: new Date() }, status: "APPROVED", OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] } }],
       },
       select: {
         id: true,

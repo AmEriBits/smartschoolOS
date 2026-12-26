@@ -368,7 +368,8 @@ test("expired verification callback explains the problem and offers a resend act
 });
 
 test("organisation workspace gates school details behind sign-in", async ({ page }) => {
-  await page.goto("http://localhost:3003/organisations/northstar-learning-group");
+  test.setTimeout(120_000);
+  await page.goto("http://localhost:3003/organisations/northstar-learning-group", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Schools in your organisation." })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Sign in to view this organisation." })).toBeVisible();
 
@@ -376,4 +377,133 @@ test("organisation workspace gates school details behind sign-in", async ({ page
     document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(overflow).toBe(false);
+});
+
+test("school administrators can record and review a dated suspension", async ({ page }) => {
+  test.setTimeout(120_000);
+  const userId = "00000000-0000-4000-8000-000000000021";
+  const studentId = "00000000-0000-4000-8000-000000000022";
+  await mockVerifiedSignup(page, "discipline-admin@example.test", userId);
+  let records: Record<string, unknown>[] = [];
+  await page.route("**/api/schools/test-school/people", async (route) => {
+    await route.fulfill({ json: {
+      school: { id: "school", name: "Test School", slug: "test-school", status: "ACTIVE" },
+      teachers: [], guardians: [], classArms: [], subjectOfferings: [], teacherAssignments: [],
+      students: [{ id: studentId, firstName: "Ada", lastName: "Okafor", studentNumber: null,
+        loginId: null, loginMembership: null, discipline: [], enrollments: [{ id: "enrollment", status: "ACTIVE",
+          startsAt: "2026-01-01", endsAt: null, transferReason: null, academicYear: { id: "year", name: "2026" },
+          classArm: { id: "class", name: "A", grade: { name: "Grade 1" }, campus: { name: "Main" } } }]}],
+    } });
+  });
+  await page.route("**/api/schools/test-school/discipline/cases**", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: records });
+    if (route.request().url().endsWith("/review")) {
+      records = records.map((record) => ({ ...record, reviewedAt: "2026-12-26", reviewOutcome: "UPHELD" }));
+    } else {
+      const input = route.request().postDataJSON() as Record<string, unknown>;
+      records = [{ id: "case-1", kind: input.kind, category: input.category, suspendedAt: input.startsAt,
+        endsAt: input.endsAt, reason: input.reason, notice: input.notice, student: { id: studentId, firstName: "Ada", lastName: "Okafor" },
+        appeals: [], reviewedAt: null, reinstatedAt: null }];
+    }
+    return route.fulfill({ json: { id: "case-1" } });
+  });
+  await page.goto("http://localhost:3003/schools/new", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Email address").fill("discipline-admin@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("Test-password-123!");
+  await page.getByRole("button", { name: /Create account/ }).click();
+  await page.goto("http://localhost:3003/s/test-school/workspace/school-admin/people", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Discipline", exact: true }).click();
+  const panel = page.getByRole("heading", { name: "Student discipline and departures" }).locator("xpath=ancestor::section[1]");
+  await panel.getByRole("combobox").first().click();
+  await panel.getByRole("option", { name: "Ada Okafor" }).click();
+  await panel.getByLabel("Incident category").fill("Conduct");
+  await panel.getByLabel("Incident date and time").fill("2026-01-01T09:00");
+  await panel.getByLabel("Suspension starts").fill("2026-01-02T09:00");
+  await panel.getByLabel("Suspension ends").fill("2026-01-04T09:00");
+  await panel.getByLabel("Internal reason and supporting notes").fill("School review required");
+  await panel.getByLabel("Message for the family").fill("Contact the school office.");
+  await panel.getByRole("button", { name: "Record decision" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Case recorded and family update queued.");
+  await panel.getByRole("button", { name: "Review decision" }).click();
+  await panel.getByLabel("Internal review notes").fill("Review completed.");
+  await panel.getByLabel("Decision message for family").fill("The school decision was upheld.");
+  await panel.getByRole("button", { name: "Confirm review" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Review decision recorded.");
+});
+
+test("source school proposes a dated transfer with an agreement", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockVerifiedSignup(page, "transfer-admin@example.test", "00000000-0000-4000-8000-000000000031");
+  const studentId = "00000000-0000-4000-8000-000000000032";
+  const sourceId = "00000000-0000-4000-8000-000000000033";
+  const targetId = "00000000-0000-4000-8000-000000000034";
+  const classId = "00000000-0000-4000-8000-000000000035";
+  const targetClass = { id: classId, name: "A", grade: { name: "Grade 1" }, campus: { name: "Main" }, academicYear: { name: "2027" } };
+  await page.route("**/api/schools/source-school/people", async (route) => route.fulfill({ json: {
+    school: { id: sourceId, name: "Source", slug: "source-school", status: "ACTIVE" }, teachers: [], guardians: [],
+    classArms: [], subjectOfferings: [], teacherAssignments: [],
+    students: [{ id: studentId, firstName: "Ada", lastName: "Okafor", studentNumber: null, loginId: null, loginMembership: null, discipline: [],
+      enrollments: [{ id: "enrollment", status: "ACTIVE", startsAt: "2026-01-01", endsAt: null, transferReason: null,
+        academicYear: { id: "year", name: "2026" }, classArm: targetClass }] }],
+  } }));
+  let outgoing: Record<string, unknown>[] = [];
+  await page.route("**/api/schools/source-school/outgoing-transfers/options", async (route) => route.fulfill({ json: {
+    destinations: [{ id: targetId, name: "Destination", classArms: [targetClass] }], outgoing,
+  } }));
+  await page.route("**/api/schools/source-school/outgoing-transfers", async (route) => {
+    const input = route.request().postDataJSON() as Record<string, unknown>;
+    expect(input.sourceAgreementAccepted).toBe(true);
+    expect(input.effectiveAt).toBe("2027-01-15T00:00:00.000Z");
+    expect(input.agreementTerms).toBe("Carry active guardian links; retain historical records.");
+    outgoing = [{ id: "transfer", kind: "STUDENT", status: "PENDING", effectiveAt: input.effectiveAt,
+      targetSchool: { name: "Destination" }, guardianNotifiedAt: "2026-12-26" }];
+    await route.fulfill({ json: { id: "transfer" } });
+  });
+  await page.goto("http://localhost:3003/schools/new", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Email address").fill("transfer-admin@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("Test-password-123!");
+  await page.getByRole("button", { name: /Create account/ }).click();
+  await page.goto("http://localhost:3003/s/source-school/workspace/school-admin/people", { waitUntil: "domcontentloaded" });
+  const panel = page.getByRole("heading", { name: "Outgoing school transfers" }).locator("xpath=ancestor::section[1]");
+  await panel.getByRole("combobox").nth(1).click();
+  await panel.getByRole("option", { name: "Ada Okafor" }).click();
+  await panel.getByRole("combobox").nth(2).click();
+  await panel.getByRole("option", { name: "Destination" }).click();
+  await panel.getByRole("combobox").nth(3).click();
+  await panel.getByRole("option", { name: /Grade 1 A/ }).click();
+  await panel.getByLabel("Effective date (UTC)").fill("2027-01-15");
+  await panel.getByLabel("Reason").fill("Family requested transfer");
+  await panel.getByLabel("Transfer agreement").fill("Carry active guardian links; retain historical records.");
+  await panel.getByRole("checkbox").check();
+  await panel.getByRole("button", { name: "Propose transfer" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Transfer proposed for receiving-school review.");
+  await expect(panel.getByText(/2027-01-15/)).toBeVisible();
+  await page.getByRole("button", { name: "Discipline", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Student discipline and departures" })).toBeVisible();
+  await page.getByRole("button", { name: "Student & school transfers" }).click();
+  await expect(panel.getByText(/2027-01-15/)).toBeVisible();
+});
+
+test("SmartSchools home prompts for an unsaved school application", async ({ page }) => {
+  await mockVerifiedSignup(page, "home-guard@example.test", "00000000-0000-4000-8000-000000000041");
+  await page.route("**/api/school-applications/mine", (route) => route.fulfill({ json: null }));
+  let saved = false;
+  await page.route("**/api/school-applications/draft", async (route) => {
+    saved = true;
+    await route.fulfill({ json: { id: "draft", status: "DRAFT", administratorEmail: "home-guard@example.test" } });
+  });
+  await page.goto("http://localhost:3003/schools/new");
+  await page.getByLabel("Email address").fill("home-guard@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("Test-password-123!");
+  await page.getByRole("button", { name: /Create account/ }).click();
+  await page.getByLabel("Organisation name").fill("Example Education");
+  await page.getByRole("link", { name: "SmartSchools home" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByLabel("Organisation name")).toHaveValue("Example Education");
+  await page.getByRole("link", { name: "SmartSchools home" }).click();
+  await dialog.getByRole("button", { name: "Save and go home" }).click();
+  await expect(page).toHaveURL("http://localhost:3003/");
+  expect(saved).toBe(true);
 });

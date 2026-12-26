@@ -7,6 +7,13 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
+import { PeopleLifecycle } from "./people-lifecycle";
+import { PeopleLifecycleHistory } from "./people-lifecycle-history";
+import { StudentDisciplinePanel } from "./student-discipline-panel";
+import { OutgoingTransfers } from "./outgoing-transfers";
+import { FamilyAppealsPanel } from "./family-appeals-panel";
+import { IncomingTeacherPlacements } from "./incoming-teacher-placements";
+import { IncomingTransfers } from "./incoming-transfers";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
@@ -32,6 +39,7 @@ type PeopleData = {
     firstName: string;
     lastName: string;
     studentNumber: string | null;
+    discipline: { id: string; suspendedAt: string; reason: string; notice: string }[];
     loginId: string | null;
     loginMembership: { status: string; needsPasswordChange: boolean } | null;
     enrollments: {
@@ -545,6 +553,66 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
       </div>
 
       <div className="setup-grid school-people-forms">
+        {session ? <PeopleLifecycle panels={{
+          movement: <>        {session ? <OutgoingTransfers slug={schoolSlug} schoolId={people.school.id} token={session.access_token} students={people.students} teachers={people.teachers} /> : null}
+        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>05</span><div><h2>Transfer a student</h2><p>Move a student to another class or campus in the same academic year.</p></div></div>}
+          label="transfer a student"
+        >
+          <form onSubmit={transferStudent}>
+            <label>Student<DropdownSelect
+              name="studentId"
+              onValueChange={setTransferStudentId}
+              required
+              value={transferStudentId}
+            >
+              <option value="" disabled>Select a student</option>
+              {people.students.filter((student) => student.enrollments.some((enrollment) => enrollment.status === "ACTIVE")).map((student) => {
+                const placement = student.enrollments.find((enrollment) => enrollment.status === "ACTIVE");
+                return <option key={student.id} value={student.id}>
+                  {student.firstName} {student.lastName} · {placement?.academicYear.name} · {placement?.classArm.grade.name} {placement?.classArm.name}
+                </option>;
+              })}
+            </DropdownSelect></label>
+            <label>Destination class group<DropdownSelect name="classArmId" required defaultValue="" disabled={!transferClassArms.length}>
+              <option value="" disabled>Select a destination class</option>
+              {transferClassArms.map((arm) => <option key={arm.id} value={arm.id}>{arm.grade.name} {arm.name} · {arm.academicYear.name} · {arm.campus.name}</option>)}
+            </DropdownSelect></label>
+            <label>Transfer reason<textarea name="reason" maxLength={500} minLength={3} required rows={3} /></label>
+            <p className="people-form-note">The previous placement remains in the student’s history; only one class placement is active per academic year.</p>
+            <button className="setup-button" disabled={!transferClassArms.length || busy === "Student transferred"} type="submit">{busy === "Student transferred" ? "Transferring…" : "Record transfer"}</button>
+          </form>
+        </CollapsibleSection>
+        {session ? <IncomingTransfers
+          classes={people.classArms}
+          slug={schoolSlug}
+          token={session.access_token}
+          onChanged={() => void loadPeople(session.access_token, session.user.id)}
+        /> : null}
+</>,
+          teaching: <>        <CollapsibleSection
+          className="setup-card"
+          heading={<div className="setup-card-heading"><span>06</span><div><h2>Assign a teacher</h2><p>Connect an active teacher to a class subject and term.</p></div></div>}
+          label="assign a teacher"
+        >
+          <form onSubmit={assignTeacher}>
+            <label>Teacher<DropdownSelect name="teacherMembershipId" required defaultValue=""><option value="" disabled>Select an active teacher</option>{activeTeachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.email}</option>)}</DropdownSelect></label>
+            <label>Subject offering<DropdownSelect name="subjectOfferingId" required defaultValue=""><option value="" disabled>Select a class subject</option>{people.subjectOfferings.map((offering) => <option key={offering.id} value={offering.id}>{offering.classArm.grade.name} {offering.classArm.name} · {offering.subject.name} · {offering.term.academicYear.name} {offering.term.name}</option>)}</DropdownSelect></label>
+            <button className="setup-button" disabled={busy === "Teacher assigned" || !activeTeachers.length || !people.subjectOfferings.length} type="submit">{busy === "Teacher assigned" ? "Assigning…" : "Assign teacher"}</button>
+          </form>
+        </CollapsibleSection>        {session ? <IncomingTeacherPlacements slug={schoolSlug} token={session.access_token} /> : null}
+</>,
+          discipline: <>         {session ? <StudentDisciplinePanel slug={schoolSlug} token={session.access_token} students={people.students}
+          onChanged={() => void loadPeople(session.access_token, session.user.id)} /> : null}
+</>,
+          communications: <>         {session ? <FamilyAppealsPanel slug={schoolSlug} token={session.access_token} /> : null}
+</>,
+          history: <PeopleLifecycleHistory slug={schoolSlug} token={session.access_token}
+            classHistory={people.students.flatMap((student) => student.enrollments.filter((enrollment) => enrollment.status === "ENDED" && enrollment.transferReason && enrollment.endsAt).map((enrollment) => ({
+              id: enrollment.id, name: `${student.firstName} ${student.lastName}`, className: `${enrollment.classArm.grade.name} ${enrollment.classArm.name}`, date: enrollment.endsAt!,
+            })))} />,
+        }} /> : null}
         <CollapsibleSection
           className="setup-card"
           heading={<div className="setup-card-heading"><span>01</span><div><h2>Import people from CSV</h2><p>Upload up to 50 student or teacher records at a time.</p></div></div>}
@@ -608,47 +676,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
           </form>
         </CollapsibleSection>
 
-        <CollapsibleSection
-          className="setup-card"
-          heading={<div className="setup-card-heading"><span>05</span><div><h2>Transfer a student</h2><p>Move a student to another class or campus in the same academic year.</p></div></div>}
-          label="transfer a student"
-        >
-          <form onSubmit={transferStudent}>
-            <label>Student<DropdownSelect
-              name="studentId"
-              onValueChange={setTransferStudentId}
-              required
-              value={transferStudentId}
-            >
-              <option value="" disabled>Select a student</option>
-              {people.students.filter((student) => student.enrollments.some((enrollment) => enrollment.status === "ACTIVE")).map((student) => {
-                const placement = student.enrollments.find((enrollment) => enrollment.status === "ACTIVE");
-                return <option key={student.id} value={student.id}>
-                  {student.firstName} {student.lastName} · {placement?.academicYear.name} · {placement?.classArm.grade.name} {placement?.classArm.name}
-                </option>;
-              })}
-            </DropdownSelect></label>
-            <label>Destination class group<DropdownSelect name="classArmId" required defaultValue="" disabled={!transferClassArms.length}>
-              <option value="" disabled>Select a destination class</option>
-              {transferClassArms.map((arm) => <option key={arm.id} value={arm.id}>{arm.grade.name} {arm.name} · {arm.academicYear.name} · {arm.campus.name}</option>)}
-            </DropdownSelect></label>
-            <label>Transfer reason<textarea name="reason" maxLength={500} minLength={3} required rows={3} /></label>
-            <p className="people-form-note">The previous placement remains in the student’s history; only one class placement is active per academic year.</p>
-            <button className="setup-button" disabled={!transferClassArms.length || busy === "Student transferred"} type="submit">{busy === "Student transferred" ? "Transferring…" : "Record transfer"}</button>
-          </form>
-        </CollapsibleSection>
 
-        <CollapsibleSection
-          className="setup-card"
-          heading={<div className="setup-card-heading"><span>06</span><div><h2>Assign a teacher</h2><p>Connect an active teacher to a class subject and term.</p></div></div>}
-          label="assign a teacher"
-        >
-          <form onSubmit={assignTeacher}>
-            <label>Teacher<DropdownSelect name="teacherMembershipId" required defaultValue=""><option value="" disabled>Select an active teacher</option>{activeTeachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.email}</option>)}</DropdownSelect></label>
-            <label>Subject offering<DropdownSelect name="subjectOfferingId" required defaultValue=""><option value="" disabled>Select a class subject</option>{people.subjectOfferings.map((offering) => <option key={offering.id} value={offering.id}>{offering.classArm.grade.name} {offering.classArm.name} · {offering.subject.name} · {offering.term.academicYear.name} {offering.term.name}</option>)}</DropdownSelect></label>
-            <button className="setup-button" disabled={busy === "Teacher assigned" || !activeTeachers.length || !people.subjectOfferings.length} type="submit">{busy === "Teacher assigned" ? "Assigning…" : "Assign teacher"}</button>
-          </form>
-        </CollapsibleSection>
       </div>
 
       <div className="setup-grid school-people-lists">

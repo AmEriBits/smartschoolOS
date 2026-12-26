@@ -169,7 +169,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
   return (
     <main className="admin-dashboard">
       <aside className="admin-sidebar">
-        <Link className="admin-brand" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/dashboard`} aria-label="SmartSchools dashboard">
+        <Link className="admin-brand" href="/" aria-label="SmartSchools home">
           <span className="brand-symbol" aria-hidden="true"><span /><span /><span /><span /></span>
           <span>smart<span className="wordmark-strong">schools</span></span>
         </Link>

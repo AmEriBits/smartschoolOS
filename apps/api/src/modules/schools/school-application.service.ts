@@ -1841,6 +1841,17 @@ export class SchoolApplicationService {
     }
     if (!membership) {
       if (role === SchoolMembershipRole.TEACHER) {
+        const placement = await this.prisma.teacherPlacement.findFirst({
+          where: { schoolId: school.id, cancelledAt: null, status: "APPROVED", startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }],
+            assignment: { status: "ACTIVE", teacher: { authUserId: user.id, status: SchoolMembershipStatus.ACTIVE,
+              role: SchoolMembershipRole.TEACHER, school: { organisationId: school.organisationId, status: SchoolStatus.ACTIVE } } } },
+          select: { endsAt: true },
+        });
+        if (placement && school.status === SchoolStatus.ACTIVE) return {
+          allowed: true, role, accessMode: "TEMPORARY" as const, schoolStatus: school.status,
+          membershipStatus: SchoolMembershipStatus.ACTIVE, newlyAccepted: false, activationRequired: false,
+          school: { name: school.name, slug: school.slug, location: school.location, schoolCode: school.schoolCode },
+        };
         const grant = await this.prisma.teacherSchoolAccessGrant.findFirst({
           where: {
             targetSchoolId: school.id,

@@ -1,5 +1,7 @@
 "use client";
 
+import { smartSchoolsHomeUrl } from "../lib/smartschools-home";
+
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
@@ -833,7 +835,7 @@ export default function PlatformConsolePage() {
         />
       ) : null}
       <aside className={`console-sidebar ${session ? "" : "console-sidebar-signed-out"}`}>
-        <Link className="console-brand" href="/" aria-label="SmartSchools Platform Console">
+        <Link className="console-brand" href={smartSchoolsHomeUrl} aria-label="SmartSchools home">
           <span className="console-brand-mark brand-symbol" aria-hidden="true" />
           <span>smart<span>schools</span><small>PLATFORM CONSOLE</small></span>
         </Link>

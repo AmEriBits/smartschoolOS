@@ -101,6 +101,7 @@ export function DropdownSelect({
   function selectOption(option: (typeof options)[number]) {
     if (option.disabled) return;
     if (!controlled) setUncontrolledValue(option.value);
+    if (option.value !== selectedValue) rootRef.current?.dispatchEvent(new CustomEvent("smartschools:form-edited", { bubbles: true }));
     onValueChange?.(option.value);
     setOpen(false);
     triggerRef.current?.focus();

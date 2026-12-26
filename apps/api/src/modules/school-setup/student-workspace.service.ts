@@ -28,6 +28,21 @@ export class StudentWorkspaceService {
   async getWorkspace(schoolSlug: string, user: AuthenticatedUser) {
     const { school, membership, student } = await this.authorizeStudent(schoolSlug, user);
 
+    const disciplineNotices = await this.prisma.studentDiscipline.findMany({
+      where: { schoolId: school.id, studentId: student.id },
+      orderBy: { suspendedAt: "desc" }, take: 20,
+      select: { id: true, kind: true, notice: true, suspendedAt: true, endsAt: true, reviewOutcome: true },
+    });
+    const suspension = await this.prisma.studentDiscipline.findFirst({
+      where: { schoolId: school.id, studentId: student.id, kind: "SUSPENSION", reinstatedAt: null,
+        suspendedAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] },
+      select: { notice: true, suspendedAt: true },
+    });
+    if (suspension) return {
+      school: { id: school.id, name: school.name, slug: school.slug },
+      student, suspension, disciplineNotices, needsPasswordChange: false, classes: [],
+    };
+
     if (membership.needsPasswordChange) {
       return {
         school: { id: school.id, name: school.name, slug: school.slug },
@@ -117,6 +132,7 @@ export class StudentWorkspaceService {
     return {
       school: { id: school.id, name: school.name, slug: school.slug },
       student,
+      disciplineNotices,
       needsPasswordChange: false,
       classes: enrollments.map((enrollment) => {
         const subjects = new Map<

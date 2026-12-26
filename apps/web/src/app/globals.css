@@ -7396,3 +7396,41 @@ html[data-theme="dark"] .teacher-share-button {
     padding: 20px;
   }
 }
+
+.people-lifecycle {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: clamp(16px, 2.5vw, 30px);
+  border: 1px solid var(--border, #d6e3df);
+  border-radius: 20px;
+  background: var(--background, #fffefa);
+}
+.people-lifecycle-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
+.people-lifecycle-heading h2 { margin: 4px 0; font-size: clamp(24px, 3vw, 36px); letter-spacing: -.04em; }
+.people-lifecycle-heading > p, .people-lifecycle-description { color: #687b74; font-size: 14px; }
+.people-lifecycle-nav, .people-lifecycle-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 10px; }
+.people-lifecycle-nav button, .people-lifecycle-filters button {
+  border: 1px solid #b6ccc5; border-radius: 999px; padding: 9px 14px; font-size: 13px; font-weight: 600;
+  color: inherit; background: transparent; cursor: pointer;
+}
+.people-lifecycle-nav button[aria-current="page"], .people-lifecycle-filters button[aria-pressed="true"] {
+  background: #d9f1ed; color: #075d61; border-color: #8ccbc3;
+}
+.people-lifecycle-nav button:focus-visible, .people-lifecycle-filters button:focus-visible { outline: 2px solid #07868c; outline-offset: 3px; }
+.people-lifecycle-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: start; }
+.people-lifecycle-panel .setup-card { min-width: 0; }
+[data-theme="dark"] .people-lifecycle { background: #152823; border-color: #365047; }
+[data-theme="dark"] .people-lifecycle-heading > p, [data-theme="dark"] .people-lifecycle-description { color: #a9c1b7; }
+
+.home-navigation-dialog {
+  width: min(460px, calc(100vw - 32px)); margin: auto; padding: 24px;
+  border: 1px solid #b6ccc5; border-radius: 16px; background: #fffefa; color: #193c36;
+  box-shadow: 0 18px 60px #102d3040;
+}
+.home-navigation-dialog::backdrop { background: #102d3066; }
+.home-navigation-dialog h2 { font-size: 22px; font-weight: 700; margin: 0 0 8px; }
+.home-navigation-dialog p { font-size: 15px; line-height: 1.5; }
+.home-navigation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.home-navigation-actions button { border: 1px solid #a8c2ba; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.home-navigation-actions button:last-child { background: #075d61; color: white; }
+[data-theme="dark"] .home-navigation-dialog { background: #152823; color: #e5f3ed; }

@@ -13,6 +13,7 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { PasswordInput } from "@smartschools/ui/password-input";
 import { ApiRequestError, apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { markFormSaved, markFormSaveFailed } from "@smartschools/ui/home-navigation-guard";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
 
 const emailVerificationChannelName = "smartschools-email-verification";
@@ -477,7 +478,7 @@ export function SchoolApplicationForm() {
     }
   }
 
-  async function handleDraftSave() {
+  async function handleDraftSave(form?: HTMLFormElement | null) {
     if (!session) return;
 
     setBusy(true);
@@ -502,9 +503,11 @@ export function SchoolApplicationForm() {
           administratorEmail: administratorEmail ?? session.user.email ?? "",
         }),
       });
+      markFormSaved(form);
       setApplication(saved);
       setMessage("Draft saved. It will remain available for 30 days.");
     } catch (requestError) {
+      markFormSaveFailed(form);
       if (requestError instanceof ApiRequestError && requestError.status === 401) {
         await recoverFromInvalidSession(session);
         return;
@@ -517,6 +520,7 @@ export function SchoolApplicationForm() {
 
   async function handleApplicationSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
     if (!session) return;
 
     setBusy(true);
@@ -544,6 +548,7 @@ export function SchoolApplicationForm() {
         }),
         },
       );
+      markFormSaved(form);
       setApplication(submitted);
       if (submitted.status === "DRAFT") {
         submittedApplicationCache.delete(session.user.id);
@@ -673,7 +678,8 @@ export function SchoolApplicationForm() {
               <button
                 className="onboarding-back"
                 disabled={busy}
-                onClick={() => void handleDraftSave()}
+                data-home-save
+              onClick={(event) => void handleDraftSave(event.currentTarget.form)}
                 type="button"
               >
                 Save draft
@@ -1006,7 +1012,8 @@ export function SchoolApplicationForm() {
             <button
               className="onboarding-back"
               disabled={busy}
-              onClick={() => void handleDraftSave()}
+              data-home-save
+              onClick={(event) => void handleDraftSave(event.currentTarget.form)}
               type="button"
             >
               Save draft

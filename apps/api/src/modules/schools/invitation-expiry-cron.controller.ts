@@ -1,6 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { Controller, Get, Headers, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { DisciplineCasesService } from "../school-setup/discipline-cases.service";
+import { NotificationEmailService } from "./notification-email.service";
 import { InvitationExpiryService } from "../school-setup/invitation-expiry.service";
 
 @Controller("internal/cron")
@@ -8,10 +10,12 @@ export class InvitationExpiryCronController {
   constructor(
     private readonly config: ConfigService,
     private readonly expiry: InvitationExpiryService,
+    private readonly emails: NotificationEmailService,
+    private readonly discipline: DisciplineCasesService,
   ) {}
 
   @Get("invitations/expire")
-  run(@Headers("authorization") authorization?: string) {
+  async run(@Headers("authorization") authorization?: string) {
     const secret = this.config.get<string>("CRON_SECRET")?.trim();
     if (!secret) {
       throw new ServiceUnavailableException("Invitation expiry schedule is not configured.");
@@ -23,6 +27,9 @@ export class InvitationExpiryCronController {
       throw new UnauthorizedException();
     }
 
-    return this.expiry.runNow();
+    const expiry = await this.expiry.runNow();
+    const discipline = await this.discipline.expire();
+    const email = await this.emails.dispatch();
+    return { expiry, discipline, email };
   }
 }

@@ -37,7 +37,11 @@
       "types": "./dist/deployment-update-toast.d.ts",
       "default": "./dist/deployment-update-toast.js"
     },
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./home-navigation-guard": {
+      "types": "./dist/home-navigation-guard.d.ts",
+      "default": "./dist/home-navigation-guard.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
