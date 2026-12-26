@@ -8,7 +8,7 @@ import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { PasswordInput } from "@smartschools/ui/password-input";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
+import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 
 type SharedWork = {
   id: string;
@@ -101,7 +101,9 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setNotice("");
       setAuthLoading(false);
       if (nextSession) {
-        setWorkspace(getCachedView<StudentWorkspaceData>(cacheKey, nextSession.user.id) ?? null);
+        const cached = getCachedView<StudentWorkspaceData>(cacheKey, nextSession.user.id) ?? null;
+        setWorkspace(cached);
+        if (isCachedViewFresh(cacheKey, nextSession.user.id)) return;
         void loadWorkspace(nextSession.access_token, generation, nextSession.user.id);
       } else {
         clearCachedView(cacheKey);

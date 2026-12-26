@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
+import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 
 type DashboardData = {
   school: {
@@ -91,8 +91,10 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
       setSession(data.session);
       setAuthLoading(false);
       if (data.session) {
-        setDashboard(getCachedView<DashboardData>(cacheKey, data.session.user.id) ?? null);
-        void loadDashboard(data.session.access_token, data.session.user.id);
+        const cached = getCachedView<DashboardData>(cacheKey, data.session.user.id) ?? null;
+        setDashboard(cached);
+        if (isCachedViewFresh(cacheKey, data.session.user.id)) setLoading(false);
+        else void loadDashboard(data.session.access_token, data.session.user.id);
       } else {
         setDashboard(null);
       }
@@ -106,8 +108,10 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
       if (event === "TOKEN_REFRESHED") return;
       setError("");
       if (nextSession) {
-        setDashboard(getCachedView<DashboardData>(cacheKey, nextSession.user.id) ?? null);
-        void loadDashboard(nextSession.access_token, nextSession.user.id);
+        const cached = getCachedView<DashboardData>(cacheKey, nextSession.user.id) ?? null;
+        setDashboard(cached);
+        if (isCachedViewFresh(cacheKey, nextSession.user.id)) setLoading(false);
+        else void loadDashboard(nextSession.access_token, nextSession.user.id);
       } else {
         clearCachedView(cacheKey);
         setDashboard(null);

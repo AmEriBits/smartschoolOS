@@ -18,9 +18,12 @@ export function DeploymentUpdateToast({ initialVersion }: { initialVersion: stri
   useEffect(() => {
     let active = true;
     let requestPending = false;
+    let lastCheckedAt = 0;
     const checkVersion = async () => {
-      if (requestPending || document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (requestPending || document.visibilityState === "hidden" || now - lastCheckedAt < 60_000) return;
       requestPending = true;
+      lastCheckedAt = now;
       try {
         const response = await fetch("/api/app-version", { cache: "no-store" });
         if (!response.ok) throw new Error(`Version check failed (${response.status}).`);
@@ -55,13 +58,16 @@ export function DeploymentUpdateToast({ initialVersion }: { initialVersion: stri
 
   return (
     <aside className="ss-update-toast" role="status" aria-live="polite">
-      <p className="ss-update-toast-message">A new version of SmartSchools is available.</p>
+      <div className="ss-update-toast-copy">
+        <p className="ss-update-toast-title">A new version of SmartSchools is available</p>
+        <p className="ss-update-toast-message">Restart SmartSchools to install the latest updates.</p>
+      </div>
       <div className="ss-update-toast-actions">
         <button className="ss-update-toast-dismiss" onClick={() => setDismissed(true)} type="button">
           Dismiss
         </button>
         <button className="ss-update-toast-button" onClick={() => window.location.reload()} type="button">
-          Update now
+          Restart to update
         </button>
       </div>
     </aside>

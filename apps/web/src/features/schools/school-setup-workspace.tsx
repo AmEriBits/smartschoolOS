@@ -9,7 +9,7 @@ import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
+import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 
 type SetupData = {
   school: { id: string; name: string; slug: string; status: "ONBOARDING" | "ACTIVE" };
@@ -64,8 +64,10 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setSession(data.session);
       setAuthLoading(false);
       if (data.session) {
-        setSetup(getCachedView<SetupData>(cacheKey, data.session.user.id) ?? null);
-        void loadSetup(data.session.access_token, data.session.user.id);
+        const cached = getCachedView<SetupData>(cacheKey, data.session.user.id) ?? null;
+        setSetup(cached);
+        if (isCachedViewFresh(cacheKey, data.session.user.id)) setLoading(false);
+        else void loadSetup(data.session.access_token, data.session.user.id);
       } else {
         setSetup(null);
       }
@@ -76,8 +78,10 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
       if (event === "TOKEN_REFRESHED") return;
       setError("");
       if (nextSession) {
-        setSetup(getCachedView<SetupData>(cacheKey, nextSession.user.id) ?? null);
-        void loadSetup(nextSession.access_token, nextSession.user.id);
+        const cached = getCachedView<SetupData>(cacheKey, nextSession.user.id) ?? null;
+        setSetup(cached);
+        if (isCachedViewFresh(cacheKey, nextSession.user.id)) setLoading(false);
+        else void loadSetup(nextSession.access_token, nextSession.user.id);
       } else {
         clearCachedView(cacheKey);
         setSetup(null);

@@ -8,7 +8,7 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
+import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 
 type Assignment = {
   id: string;
@@ -155,7 +155,9 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setNotice("");
       setAuthLoading(false);
       if (nextSession) {
-        setWorkspace(getCachedView<TeacherWorkspaceData>(cacheKey, nextSession.user.id) ?? null);
+        const cached = getCachedView<TeacherWorkspaceData>(cacheKey, nextSession.user.id) ?? null;
+        setWorkspace(cached);
+        if (isCachedViewFresh(cacheKey, nextSession.user.id)) return;
         void loadWorkspace(nextSession.access_token, generation, nextSession.user.id);
       } else {
         clearCachedView(cacheKey);

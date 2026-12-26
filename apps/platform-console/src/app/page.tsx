@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
@@ -193,6 +193,7 @@ export default function PlatformConsolePage() {
   const [schoolName, setSchoolName] = useState("");
   const [schoolOrganisationId, setSchoolOrganisationId] = useState("");
   const [schoolChangeReason, setSchoolChangeReason] = useState("");
+  const dashboardLoadedForUser = useRef<string | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -230,6 +231,10 @@ export default function PlatformConsolePage() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "TOKEN_REFRESHED") {
+        setSession(nextSession);
+        return;
+      }
       setSession(nextSession);
       setAccountMenuOpen(false);
       setError("");
@@ -243,6 +248,7 @@ export default function PlatformConsolePage() {
         setOperatorInviteSetup(true);
       }
       if (!nextSession) {
+        dashboardLoadedForUser.current = null;
         setApplications([]);
         setSchools([]);
         setOrganisations([]);
@@ -307,11 +313,16 @@ export default function PlatformConsolePage() {
 
   useEffect(() => {
     if (!session || operatorInviteSetup) return;
+    if (dashboardLoadedForUser.current === session.user.id) {
+      setLoading(false);
+      return;
+    }
 
     let active = true;
     void fetchDashboard(session.access_token)
       .then(({ applications: nextApplications, schools: nextSchools, organisations: nextOrganisations, operator: nextOperator, operators: nextOperators }) => {
         if (!active) return;
+        dashboardLoadedForUser.current = session.user.id;
         setApplications(nextApplications);
         setSchools(nextSchools);
         setVisibilityChoices(Object.fromEntries(nextSchools.map((school) => [school.id, school.discoverable])));
@@ -328,6 +339,7 @@ export default function PlatformConsolePage() {
       })
       .catch((requestError: unknown) => {
         if (active) {
+          dashboardLoadedForUser.current = null;
           setError(requestError instanceof Error ? requestError.message : "Could not load platform records.");
         }
       })

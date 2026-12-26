@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import type { School } from "@/lib/schools";
 import { getSchoolInitials } from "@/lib/schools";
-import { getCachedView, setCachedView } from "@/lib/view-cache";
+import { getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 
 type DirectoryResult = {
   query: string;
@@ -20,6 +20,7 @@ export function SchoolDirectory() {
   );
 
   useEffect(() => {
+    if (isCachedViewFresh(`school-directory:${query}`, "public")) return;
     const controller = new AbortController();
 
     void apiRequest<School[]>(`/schools${query.trim() ? `?search=${encodeURIComponent(query.trim())}` : ""}`, {

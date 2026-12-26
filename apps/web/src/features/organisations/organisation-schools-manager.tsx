@@ -7,7 +7,7 @@ import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
+import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 
 type OrganisationSchool = {
   id: string;
@@ -115,7 +115,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
         if (data.session) {
           const cached = getCachedView<OrganisationWorkspace>(cacheKey, data.session.user.id);
           setWorkspace(cached ?? null);
-          setLoading(!cached);
+          setLoading(!isCachedViewFresh(cacheKey, data.session.user.id));
         } else {
           setLoading(false);
         }
@@ -129,7 +129,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
       if (nextSession) {
         const cached = getCachedView<OrganisationWorkspace>(cacheKey, nextSession.user.id);
         setWorkspace(cached ?? null);
-        setLoading(!cached);
+        setLoading(!isCachedViewFresh(cacheKey, nextSession.user.id));
       } else {
         clearCachedView(cacheKey);
         setWorkspace(null);
@@ -151,6 +151,10 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
 
   useEffect(() => {
     if (!session) return;
+    if (isCachedViewFresh(cacheKey, session.user.id)) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     void fetchWorkspace(session.access_token).then((result) => {
       if (active) {

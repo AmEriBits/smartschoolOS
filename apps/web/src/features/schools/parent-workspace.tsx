@@ -7,7 +7,7 @@ import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-import { clearCachedView, getCachedView, setCachedView } from "@/lib/view-cache";
+import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 
 type Child = {
   school: { id: string; name: string; slug: string };
@@ -65,8 +65,10 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       if (sessionError) setError(sessionError.message);
       setSession(result.session);
       if (result.session) {
-        setData(getCachedView<ParentData>(cacheKey, result.session.user.id) ?? null);
-        void load(result.session.access_token, result.session.user.id);
+        const cached = getCachedView<ParentData>(cacheKey, result.session.user.id) ?? null;
+        setData(cached);
+        if (isCachedViewFresh(cacheKey, result.session.user.id)) setLoading(false);
+        else void load(result.session.access_token, result.session.user.id);
       }
       else setLoading(false);
     });
@@ -75,8 +77,10 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       setSession(next);
       if (event === "TOKEN_REFRESHED") return;
       if (next) {
-        setData(getCachedView<ParentData>(cacheKey, next.user.id) ?? null);
-        void load(next.access_token, next.user.id);
+        const cached = getCachedView<ParentData>(cacheKey, next.user.id) ?? null;
+        setData(cached);
+        if (isCachedViewFresh(cacheKey, next.user.id)) setLoading(false);
+        else void load(next.access_token, next.user.id);
       } else {
         clearCachedView(cacheKey);
         setData(null);
