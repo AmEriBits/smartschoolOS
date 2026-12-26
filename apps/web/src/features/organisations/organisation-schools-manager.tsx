@@ -151,10 +151,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
 
   useEffect(() => {
     if (!session) return;
-    if (isCachedViewFresh(cacheKey, session.user.id)) {
-      setLoading(false);
-      return;
-    }
+    if (isCachedViewFresh(cacheKey, session.user.id)) return;
     let active = true;
     void fetchWorkspace(session.access_token).then((result) => {
       if (active) {
