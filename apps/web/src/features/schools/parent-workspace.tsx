@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { Session } from "@supabase/supabase-js";
+import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { apiRequest } from "@/lib/api";
@@ -32,7 +32,7 @@ type ParentData = { children: Child[] };
 export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const cacheKey = `parent-workspace:${schoolSlug}`;
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useWorkspaceSession();
   const [data, setData] = useState<ParentData | null>(null);
   const [loading, setLoading] = useState(() => Boolean(supabase));
   const [error, setError] = useState("");
@@ -74,8 +74,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
       if (!active || event === "INITIAL_SESSION") return;
-      setSession(next);
-      if (event === "TOKEN_REFRESHED") return;
+      if (!setSession(next)) return;
       if (next) {
         const cached = getCachedView<ParentData>(cacheKey, next.user.id) ?? null;
         setData(cached);
@@ -88,7 +87,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
       }
     });
     return () => { active = false; subscription.unsubscribe(); };
-  }, [cacheKey, load, supabase]);
+  }, [cacheKey, load, supabase, setSession]);
 
   async function signOut() {
     if (!supabase) return;

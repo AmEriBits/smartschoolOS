@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { Session } from "@supabase/supabase-js";
+import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { apiRequest } from "@/lib/api";
@@ -66,7 +66,7 @@ type CreationMode = "campus" | "school";
 export function OrganisationSchoolsManager({ organisationSlug }: { organisationSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const cacheKey = `organisation-schools:${organisationSlug}`;
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useWorkspaceSession();
   const [workspace, setWorkspace] = useState<OrganisationWorkspace | null>(null);
   const [creationMode, setCreationMode] = useState<CreationMode>("campus");
   const [schoolName, setSchoolName] = useState("");
@@ -123,8 +123,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "INITIAL_SESSION") return;
-      setSession(nextSession);
-      if (event === "TOKEN_REFRESHED") return;
+      if (!setSession(nextSession)) return;
       if (nextSession?.user.email) setAdministratorEmail((current) => current || nextSession.user.email || "");
       if (nextSession) {
         const cached = getCachedView<OrganisationWorkspace>(cacheKey, nextSession.user.id);
@@ -140,7 +139,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
       active = false;
       subscription.unsubscribe();
     };
-  }, [cacheKey, supabase]);
+  }, [cacheKey, supabase, setSession]);
 
   const fetchWorkspace = useCallback((accessToken: string) => {
     return apiRequest<OrganisationWorkspace>(`/organisations/${encodeURIComponent(organisationSlug)}/schools`, {

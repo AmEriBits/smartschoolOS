@@ -6,7 +6,7 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
-import type { Session } from "@supabase/supabase-js";
+import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
@@ -28,7 +28,7 @@ function dateLabel(value: string) {
 export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const cacheKey = `school-setup:${schoolSlug}`;
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useWorkspaceSession();
   const [setup, setSetup] = useState<SetupData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -74,8 +74,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "INITIAL_SESSION") return;
-      setSession(nextSession);
-      if (event === "TOKEN_REFRESHED") return;
+      if (!setSession(nextSession)) return;
       setError("");
       if (nextSession) {
         const cached = getCachedView<SetupData>(cacheKey, nextSession.user.id) ?? null;
@@ -91,7 +90,7 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [cacheKey, loadSetup, supabase]);
+  }, [cacheKey, loadSetup, supabase, setSession]);
 
   async function save(path: string, payload: Record<string, string | boolean | number>, event: FormEvent<HTMLFormElement>, label: string) {
     event.preventDefault();

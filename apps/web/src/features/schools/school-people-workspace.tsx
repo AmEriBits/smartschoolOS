@@ -6,7 +6,7 @@ import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
-import type { Session } from "@supabase/supabase-js";
+import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
@@ -145,7 +145,7 @@ function parseCsv(text: string) {
 export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const cacheKey = `school-people:${schoolSlug}`;
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useWorkspaceSession();
   const [people, setPeople] = useState<PeopleData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -197,8 +197,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "INITIAL_SESSION") return;
-      setSession(nextSession);
-      if (event === "TOKEN_REFRESHED") return;
+      if (!setSession(nextSession)) return;
       setError("");
       if (nextSession) {
         const cached = getCachedView<PeopleData>(cacheKey, nextSession.user.id) ?? null;
@@ -214,7 +213,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [cacheKey, loadPeople, supabase]);
+  }, [cacheKey, loadPeople, supabase, setSession]);
 
   async function mutate(
     path: string,

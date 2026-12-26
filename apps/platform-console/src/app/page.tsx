@@ -25,6 +25,9 @@ type Application = {
   registrationNumber: string | null;
   contactEmail: string;
   administratorEmail: string;
+  rejectionReason?: string | null;
+  reviewedAt?: string | null;
+  status?: string;
   createdAt: string;
 };
 
@@ -160,6 +163,8 @@ export default function PlatformConsolePage() {
   const [supabase] = useState(getSupabaseBrowserClient);
   const [session, setSession] = useState<Session | null>(null);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [rejectedApplications, setRejectedApplications] = useState<Application[]>([]);
+  const [showRejectedApplications, setShowRejectedApplications] = useState(false);
   const [applicationDetail, setApplicationDetail] = useState<Application | null>(null);
   const [applicationToReject, setApplicationToReject] = useState<Application | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -250,6 +255,8 @@ export default function PlatformConsolePage() {
       if (!nextSession) {
         dashboardLoadedForUser.current = null;
         setApplications([]);
+        setRejectedApplications([]);
+        setShowRejectedApplications(false);
         setSchools([]);
         setOrganisations([]);
         setOperator(null);
@@ -281,6 +288,7 @@ export default function PlatformConsolePage() {
     if (nextOperator.status !== "ACTIVE") {
       return {
         applications: [] as Application[],
+        rejectedApplications: [] as Application[],
         schools: [] as School[],
         organisations: [] as Organisation[],
         operator: nextOperator,
@@ -288,8 +296,11 @@ export default function PlatformConsolePage() {
       };
     }
 
-    const [nextApplications, nextSchools, nextOrganisations] = await Promise.all([
+    const [nextApplications, nextRejected, nextSchools, nextOrganisations] = await Promise.all([
       apiRequest<Application[]>("/platform/school-applications", accessToken, {
+        cache: "no-store",
+      }),
+      apiRequest<Application[]>("/platform/school-applications/rejected", accessToken, {
         cache: "no-store",
       }),
       apiRequest<School[]>("/platform/schools", accessToken, {
@@ -304,6 +315,7 @@ export default function PlatformConsolePage() {
       : [];
     return {
       applications: nextApplications,
+      rejectedApplications: nextRejected,
       schools: nextSchools,
       organisations: nextOrganisations,
       operator: nextOperator,
@@ -320,10 +332,11 @@ export default function PlatformConsolePage() {
 
     let active = true;
     void fetchDashboard(session.access_token)
-      .then(({ applications: nextApplications, schools: nextSchools, organisations: nextOrganisations, operator: nextOperator, operators: nextOperators }) => {
+      .then(({ applications: nextApplications, rejectedApplications: nextRejected, schools: nextSchools, organisations: nextOrganisations, operator: nextOperator, operators: nextOperators }) => {
         if (!active) return;
         dashboardLoadedForUser.current = session.user.id;
         setApplications(nextApplications);
+        setRejectedApplications(nextRejected);
         setSchools(nextSchools);
         setVisibilityChoices(Object.fromEntries(nextSchools.map((school) => [school.id, school.discoverable])));
         setOrganisations(nextOrganisations);
@@ -356,9 +369,10 @@ export default function PlatformConsolePage() {
     setLoading(true);
     setError("");
     try {
-      const { applications: nextApplications, schools: nextSchools, organisations: nextOrganisations, operator: nextOperator, operators: nextOperators } =
+      const { applications: nextApplications, rejectedApplications: nextRejected, schools: nextSchools, organisations: nextOrganisations, operator: nextOperator, operators: nextOperators } =
         await fetchDashboard(accessToken);
       setApplications(nextApplications);
+      setRejectedApplications(nextRejected);
       setSchools(nextSchools);
       setVisibilityChoices(Object.fromEntries(nextSchools.map((school) => [school.id, school.discoverable])));
       setOrganisations(nextOrganisations);
@@ -1045,6 +1059,13 @@ export default function PlatformConsolePage() {
                         <p>The applicant will see this reason on their application status page.</p>
                       </div>
                       <label htmlFor="application-rejection-reason">Reason for rejection</label>
+                      <button
+                        className="console-text-button"
+                        onClick={() => setRejectionReason("Some applications are missing. Please address them, and your school will be verified")}
+                        type="button"
+                      >
+                        Use suggested reason
+                      </button>
                       <textarea
                         autoFocus
                         id="application-rejection-reason"
@@ -1079,6 +1100,34 @@ export default function PlatformConsolePage() {
                       </div>
                     </form>
                   ) : null}
+                  <div className="console-row-actions">
+                    <button
+                      aria-expanded={showRejectedApplications}
+                      onClick={() => setShowRejectedApplications((current) => !current)}
+                      type="button"
+                    >
+                      {showRejectedApplications ? "Hide" : "View"} rejected applications ({rejectedApplications.length})
+                    </button>
+                  </div>
+                  {showRejectedApplications ? (
+                    rejectedApplications.length ? (
+                      <div className="console-table-wrap">
+                        <table className="console-application-table">
+                          <thead><tr><th>School</th><th>Reason</th><th>Reviewed</th><th>Details</th></tr></thead>
+                          <tbody>
+                            {rejectedApplications.map((entry) => (
+                              <tr key={entry.id}>
+                                <td><strong>{entry.schoolName}</strong><br />{entry.organisationName}</td>
+                                <td>{entry.rejectionReason || "No reason recorded"}</td>
+                                <td>{entry.reviewedAt ? formatDate(entry.reviewedAt) : "—"}</td>
+                                <td><button onClick={() => void loadApplicationDetail(entry)} type="button">Review details</button></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : <p className="console-empty">No rejected applications.</p>
+                  ) : null}
                   {applicationDetail ? (
                     <article className="console-application-detail" aria-labelledby="application-detail-heading">
                       <div className="console-panel-heading">
@@ -1100,8 +1149,11 @@ export default function PlatformConsolePage() {
                         <div><dt>Representative phone</dt><dd>{applicationDetail.contactPhone}</dd></div>
                         <div><dt>School administrator</dt><dd>{applicationDetail.administratorEmail}</dd></div>
                         <div><dt>Submitted</dt><dd>{formatDate(applicationDetail.createdAt)}</dd></div>
+                        {applicationDetail.status === "REJECTED" ? (
+                          <div><dt>Reason</dt><dd>{applicationDetail.rejectionReason || "No reason recorded"}</dd></div>
+                        ) : null}
                       </dl>
-                      <div className="console-row-actions">
+                      {applicationDetail.status !== "REJECTED" ? <div className="console-row-actions">
                         <button
                           disabled={busyId === applicationDetail.id}
                           onClick={() => void approveApplication(applicationDetail)}
@@ -1113,7 +1165,7 @@ export default function PlatformConsolePage() {
                           onClick={() => requestApplicationRejection(applicationDetail)}
                           type="button"
                         >Reject application</button>
-                      </div>
+                      </div> : null}
                     </article>
                   ) : null}
                   <p className="console-sample-caption">Approval provisions an organisation, its first school and campus, then invites the school administrator.</p>

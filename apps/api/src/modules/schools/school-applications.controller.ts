@@ -38,6 +38,14 @@ export class SchoolApplicationsController {
     return this.applications.submitDraftApplication(request.user, id, input);
   }
 
+  @Post(":id/revise")
+  revise(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.applications.reviseApplication(request.user, id);
+  }
+
   @Get("mine")
   getLatest(@Req() request: AuthenticatedRequest) {
     return this.applications.getLatestApplication(request.user);

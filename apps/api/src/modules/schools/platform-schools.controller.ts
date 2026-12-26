@@ -29,6 +29,11 @@ export class PlatformSchoolsController {
     return this.applications.listPendingApplications();
   }
 
+  @Get("school-applications/rejected")
+  listRejectedApplications() {
+    return this.applications.listRejectedApplications();
+  }
+
   @Get("school-applications/:id")
   getApplication(@Param("id", new ParseUUIDPipe()) id: string) {
     return this.applications.getPlatformApplication(id);

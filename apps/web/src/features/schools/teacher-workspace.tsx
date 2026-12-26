@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { Session } from "@supabase/supabase-js";
+import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
@@ -111,7 +111,7 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const authGeneration = useRef(0);
   const cacheKey = `teacher-workspace:${schoolSlug}`;
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useWorkspaceSession();
   const [workspace, setWorkspace] = useState<TeacherWorkspaceData | null>(null);
   const [selected, setSelected] = useState<AssignmentDetail | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -144,12 +144,9 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
     let active = true;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
-      if (event === "TOKEN_REFRESHED") {
-        setSession(nextSession);
-        return;
-      }
+      if (event === "INITIAL_SESSION") setAuthLoading(false);
+      if (!setSession(nextSession)) return;
       const generation = ++authGeneration.current;
-      setSession(nextSession);
       setSelected(null);
       setError("");
       setNotice("");
@@ -168,7 +165,7 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [cacheKey, loadWorkspace, supabase]);
+  }, [cacheKey, loadWorkspace, supabase, setSession]);
 
   async function openAssignment(assignmentId: string) {
     if (!session) return;

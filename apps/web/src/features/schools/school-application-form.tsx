@@ -45,7 +45,15 @@ const submittedApplicationCache = new Map<string, SchoolApplication>();
 
 export function SchoolApplicationForm() {
   const [supabase] = useState(getSupabaseBrowserClient);
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSessionState] = useState<Session | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  const setSession = useCallback((next: Session | null) => {
+    const changed = sessionRef.current?.user.id !== next?.user.id;
+    sessionRef.current = next;
+    setSessionState(next);
+    return changed;
+  }, []);
+  const sessionUserId = session?.user.id;
   const [authMode, setAuthMode] = useState<"sign-up" | "sign-in">("sign-up");
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [organisationName, setOrganisationName] = useState("");
@@ -125,7 +133,7 @@ export function SchoolApplicationForm() {
         ? `Your previous session is no longer valid. We attempted to clear it, but Supabase reported: ${signOutIssue}. You can try creating a new account or signing in again.`
         : "Your previous session is no longer valid. This can happen if its Supabase account was deleted. You are signed out; create a new account or sign in again.",
     );
-  }, [supabase]);
+  }, [setSession, supabase]);
 
   useEffect(() => {
     if (!supabase) {
@@ -154,10 +162,12 @@ export function SchoolApplicationForm() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "INITIAL_SESSION") return;
-      setSession(nextSession);
-      setError("");
-      setMessage("");
-      if (event === "SIGNED_IN") {
+      const userChanged = setSession(nextSession);
+      if (userChanged) {
+        setError("");
+        setMessage("");
+      }
+      if (event === "SIGNED_IN" && userChanged) {
         setSessionRecoveryNotice("");
         setApplicationLoading(true);
         setApplicationLoadError("");
@@ -178,7 +188,7 @@ export function SchoolApplicationForm() {
       active = false;
       subscription.unsubscribe();
     };
-  }, [supabase]);
+  }, [setSession, supabase]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -201,8 +211,8 @@ export function SchoolApplicationForm() {
           setError(sessionError.message);
           return;
         }
-        setSession(data.session);
-        setApplicationLoading(Boolean(data.session));
+        const userChanged = setSession(data.session);
+        if (userChanged) setApplicationLoading(Boolean(data.session));
       }).catch((sessionError: unknown) => {
         if (!active) return;
         setError(sessionError instanceof Error ? sessionError.message : "Could not refresh your verified session.");
@@ -213,7 +223,7 @@ export function SchoolApplicationForm() {
       verificationChannel.current = null;
       channel.close();
     };
-  }, [supabase]);
+  }, [setSession, supabase]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -277,19 +287,20 @@ export function SchoolApplicationForm() {
   }, [emailVerificationToast]);
 
   useEffect(() => {
-    if (!session) return;
+    const currentSession = sessionRef.current;
+    if (!sessionUserId || !currentSession || currentSession.user.id !== sessionUserId) return;
 
     let active = true;
     void apiRequest<SchoolApplication | null>("/school-applications/mine", {
-      headers: { Authorization: `Bearer ${session.access_token}` },
+      headers: { Authorization: `Bearer ${currentSession.access_token}` },
       cache: "no-store",
     })
       .then((record) => {
         if (active) {
           if (record && record.status !== "DRAFT") {
-            submittedApplicationCache.set(session.user.id, record);
+            submittedApplicationCache.set(currentSession.user.id, record);
           } else {
-            submittedApplicationCache.delete(session.user.id);
+            submittedApplicationCache.delete(currentSession.user.id);
           }
           setApplication(record);
           setApplicationLoading(false);
@@ -322,7 +333,7 @@ export function SchoolApplicationForm() {
             requestError instanceof ApiRequestError &&
             requestError.status === 401
           ) {
-            await recoverFromInvalidSession(session);
+            await recoverFromInvalidSession(currentSession);
             return;
           }
           setApplicationLoadError(
@@ -335,7 +346,7 @@ export function SchoolApplicationForm() {
     return () => {
       active = false;
     };
-  }, [applicationLoadRetry, recoverFromInvalidSession, session]);
+  }, [applicationLoadRetry, recoverFromInvalidSession, sessionUserId]);
 
   async function handleAuthentication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -551,6 +562,26 @@ export function SchoolApplicationForm() {
     }
   }
 
+  async function startRevision() {
+    if (!session || !application || application.status !== "REJECTED") return;
+    setBusy(true);
+    setError("");
+    try {
+      await apiRequest(`/school-applications/${application.id}/revise`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      submittedApplicationCache.delete(session.user.id);
+      setApplicationLoading(true);
+      setApplicationLoadRetry((retry) => retry + 1);
+      setMessage("Your revised draft is ready. Update the details and submit it for review.");
+    } catch (revisionError) {
+      setError(revisionError instanceof Error ? revisionError.message : "Could not start a revised draft.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSignOut() {
     if (!supabase) return;
     try {
@@ -673,6 +704,7 @@ export function SchoolApplicationForm() {
           </div>
         ) : session && application && application.status !== "DRAFT" ? (
           <div className="onboarding-confirmation" role="status">
+            {error ? <div className="onboarding-message onboarding-error" role="alert">{error}</div> : null}
             <span className="confirmation-icon">
               {application.status === "REJECTED" ? "!" : "✓"}
             </span>
@@ -708,8 +740,14 @@ export function SchoolApplicationForm() {
                           : `Your school is active. The administrator invitation is for ${application.administratorEmail}. Continue to the portal and sign in with that account.`
                       : application.status === "EXPIRED"
                         ? "This application is no longer active. Submit a new application if you still want to proceed."
-                        : application.rejectionReason || "Contact the SmartSchools team if you need more information."}
+                        : "Review the reason below, update your application and submit it for another review."}
             </p>
+            {application.status === "REJECTED" ? (
+              <div className="onboarding-message onboarding-error">
+                <strong>Reason</strong>
+                <p>{application.rejectionReason || "Contact the SmartSchools team for more information."}</p>
+              </div>
+            ) : null}
             <div className="preview-record">
               <span>Organisation</span><strong>{application.organisationName}</strong>
               <span>School</span><strong>{application.schoolName}</strong>
@@ -752,6 +790,13 @@ export function SchoolApplicationForm() {
                 </Link>
               </div>
             ) : null}
+            {application.status === "REJECTED" ? (
+              <div className="onboarding-actions">
+                <button className="button button-dark" disabled={busy} onClick={() => void startRevision()} type="button">
+                  {busy ? "Preparing draft…" : "Edit and resubmit"}
+                </button>
+              </div>
+            ) : null}
             <button
               className="button button-dark"
               onClick={() => void handleSignOut()}
@@ -764,6 +809,12 @@ export function SchoolApplicationForm() {
           <form className="onboarding-form" onSubmit={handleApplicationSubmit}>
             <p className="eyebrow">Start with the basics</p>
             <h2>Tell us about your organisation and school.</h2>
+            {application?.status === "DRAFT" && application.rejectionReason ? (
+              <div className="onboarding-message" role="status">
+                <strong>Previous review reason</strong>
+                <p>{application.rejectionReason}</p>
+              </div>
+            ) : null}
             <p className="onboarding-intro">
               Signed in as <strong>{session.user.email}</strong>. Your verified account
               will manage the organisation after approval. A school can have multiple campuses.

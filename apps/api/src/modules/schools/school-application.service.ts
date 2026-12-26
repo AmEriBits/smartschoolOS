@@ -93,6 +93,7 @@ export class SchoolApplicationService {
           contactEmail: true,
           administratorEmail: true,
           status: true,
+          rejectionReason: true,
           expiresAt: true,
           createdAt: true,
           updatedAt: true,
@@ -134,6 +135,7 @@ export class SchoolApplicationService {
           contactEmail: true,
           administratorEmail: true,
           status: true,
+          rejectionReason: true,
           expiresAt: true,
           createdAt: true,
           updatedAt: true,
@@ -160,6 +162,69 @@ export class SchoolApplicationService {
     const application = await this.submitApplication(user, input);
     await this.prisma.schoolApplication.delete({ where: { id: draft.id } });
     return application;
+  }
+
+  async reviseApplication(user: AuthenticatedUser, applicationId: string) {
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const original = await transaction.schoolApplication.findFirst({
+          where: { id: applicationId, applicantAuthId: user.id, status: SchoolApplicationStatus.REJECTED },
+        });
+        if (!original) throw new NotFoundException("Rejected school application not found.");
+
+        const latest = await transaction.schoolApplication.findFirst({
+          where: { applicantAuthId: user.id },
+          orderBy: { createdAt: "desc" },
+        });
+        if (latest?.status === SchoolApplicationStatus.DRAFT) return latest;
+        if (latest?.id !== original.id) {
+          throw new ConflictException("A newer application already exists.");
+        }
+
+        const draft = await transaction.schoolApplication.create({
+          data: {
+            applicantAuthId: user.id,
+            organisationName: original.organisationName,
+            schoolName: original.schoolName,
+            firstCampusName: original.firstCampusName,
+            schoolAddress: original.schoolAddress,
+            location: original.location,
+            schoolType: original.schoolType,
+            ownershipType: original.ownershipType,
+            registrationNumber: original.registrationNumber,
+            officialDomain: original.officialDomain,
+            contactName: original.contactName,
+            contactPhone: original.contactPhone,
+            contactEmail: original.contactEmail,
+            administratorEmail: original.administratorEmail,
+            rejectionReason: original.rejectionReason,
+            status: SchoolApplicationStatus.DRAFT,
+            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          },
+        });
+        await transaction.auditEvent.create({
+          data: {
+            actorAuthId: user.id,
+            actorEmail: user.email,
+            action: "school.application.revision_started",
+            entityType: "school_application",
+            entityId: draft.id,
+            details: { originalApplicationId: original.id },
+          },
+        });
+        return draft;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        const draft = await this.prisma.schoolApplication.findFirst({
+          where: { applicantAuthId: user.id, status: SchoolApplicationStatus.DRAFT },
+          orderBy: { createdAt: "desc" },
+        });
+        if (draft) return draft;
+        throw new ConflictException("The application changed. Please try again.");
+      }
+      throw error;
+    }
   }
 
   async submitApplication(user: AuthenticatedUser, input: CreateSchoolApplicationDto) {
@@ -932,8 +997,16 @@ export class SchoolApplicationService {
   }
 
   async listPendingApplications() {
+    return this.listApplicationsByStatus(SchoolApplicationStatus.PENDING_REVIEW);
+  }
+
+  async listRejectedApplications() {
+    return this.listApplicationsByStatus(SchoolApplicationStatus.REJECTED);
+  }
+
+  private async listApplicationsByStatus(status: SchoolApplicationStatus) {
     return this.prisma.schoolApplication.findMany({
-      where: { status: SchoolApplicationStatus.PENDING_REVIEW },
+      where: { status },
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -950,6 +1023,8 @@ export class SchoolApplicationService {
         contactPhone: true,
         contactEmail: true,
         administratorEmail: true,
+        rejectionReason: true,
+        reviewedAt: true,
         createdAt: true,
       },
     });

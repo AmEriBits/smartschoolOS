@@ -5,7 +5,7 @@ import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { Session } from "@supabase/supabase-js";
+import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
@@ -49,7 +49,7 @@ function formatDate(value: string) {
 export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const cacheKey = `school-admin-dashboard:${schoolSlug}`;
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useWorkspaceSession();
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -104,8 +104,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "INITIAL_SESSION") return;
-      setSession(nextSession);
-      if (event === "TOKEN_REFRESHED") return;
+      if (!setSession(nextSession)) return;
       setError("");
       if (nextSession) {
         const cached = getCachedView<DashboardData>(cacheKey, nextSession.user.id) ?? null;
@@ -122,7 +121,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [cacheKey, loadDashboard, supabase]);
+  }, [cacheKey, loadDashboard, supabase, setSession]);
 
   if (!supabase) {
     return <DashboardMessage title="Sign-in is not configured" message="Set the public Supabase URL and publishable key for this app before opening the school dashboard." />;
