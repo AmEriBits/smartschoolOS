@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { OrganisationSchoolsManager } from "@/features/organisations/organisation-schools-manager";
 
@@ -9,8 +10,12 @@ export const metadata = {
   description: "Manage your organisation’s schools and campuses.",
 };
 
-export default async function OrganisationPage({ params }: Props) {
+async function OrganisationWorkspace({ params }: Props) {
   const { organisationSlug } = await params;
+  return <OrganisationSchoolsManager organisationSlug={organisationSlug} />;
+}
+
+export default function OrganisationPage({ params }: Props) {
   return (
     <main className="organisation-management-page">
       <header className="portal-page-header">
@@ -31,7 +36,9 @@ export default async function OrganisationPage({ params }: Props) {
         <p className="organisation-management-intro">
           See your organisation’s schools and campuses. Add campuses directly or submit a separate school for platform review.
         </p>
-        <OrganisationSchoolsManager organisationSlug={organisationSlug} />
+        <Suspense fallback={<div className="organisation-management-card" role="status">Loading your organisation workspace…</div>}>
+          <OrganisationWorkspace params={params} />
+        </Suspense>
       </section>
     </main>
   );
