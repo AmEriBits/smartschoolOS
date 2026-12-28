@@ -245,6 +245,7 @@ model School {
   assessments           Assessment[]
   assessmentResults     AssessmentResult[]
   gradingBands          GradingBand[]
+  reportCards           ReportCard[]
   teacherAccessGrants   TeacherSchoolAccessGrant[] @relation("TeacherAccessTargetSchool")
   teacherPlacements     TeacherPlacement[]
   externalTransfers     ExternalStudentTransfer[] @relation("ExternalSource")
@@ -311,6 +312,7 @@ model Term {
   curriculumPlans  CurriculumPlan[]
   timetablePlans   TimetablePlan[]
   subjectOfferings SubjectOffering[]
+  reportCards      ReportCard[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -349,6 +351,7 @@ model ClassArm {
   attendanceSessions AttendanceSession[]
   transferRequests   SchoolTransfer[]
   studentEnrollments StudentEnrollment[]
+  reportCards        ReportCard[]
   teacherAccessGrants TeacherSchoolAccessGrantClass[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
@@ -388,6 +391,7 @@ model SubjectOffering {
   curriculumCoverage CurriculumCoverage[]
   teacherAssignments TeacherAssignment[]
   assessments       Assessment[]
+  reportCardSubjects ReportCardSubject[]
   createdAt          DateTime            @default(now())
 
   @@unique([classArmId, subjectId, termId])
@@ -411,6 +415,7 @@ model Student {
   familyUpdates   StudentFamilyUpdate[]
   discipline      StudentDiscipline[]
   assessmentResults AssessmentResult[]
+  reportCards       ReportCard[]
   transferRequests SchoolTransfer[] @relation("TransferSourceStudent")
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
@@ -586,6 +591,58 @@ model GradingBand {
   @@unique([schoolId, label])
   @@unique([schoolId, displayOrder])
   @@index([schoolId, minPercent, maxPercent])
+}
+
+enum ReportCardStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model ReportCard {
+  id                String           @id @default(uuid()) @db.Uuid
+  schoolId          String           @db.Uuid
+  studentId         String           @db.Uuid
+  classArmId        String           @db.Uuid
+  termId            String           @db.Uuid
+  status            ReportCardStatus @default(DRAFT)
+  attendancePresent Int              @default(0)
+  attendanceAbsent  Int              @default(0)
+  attendanceLate    Int              @default(0)
+  attendanceExcused Int              @default(0)
+  attendanceTotal   Int              @default(0)
+  teacherComment    String?
+  principalComment  String?
+  generatedAt       DateTime         @default(now())
+  publishedAt       DateTime?
+  publishedByAuthId String?          @db.Uuid
+  school            School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student           Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classArm          ClassArm         @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+  term              Term             @relation(fields: [termId], references: [id], onDelete: Cascade)
+  subjects          ReportCardSubject[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@unique([schoolId, studentId, termId])
+  @@index([schoolId, classArmId, termId, status])
+  @@index([studentId, status, termId])
+}
+
+model ReportCardSubject {
+  id                String          @id @default(uuid()) @db.Uuid
+  reportCardId      String          @db.Uuid
+  subjectOfferingId String          @db.Uuid
+  assessmentCount   Int             @default(0)
+  scorePercent      Int?
+  gradeLabel        String?
+  teacherComment    String?
+  reportCard        ReportCard      @relation(fields: [reportCardId], references: [id], onDelete: Cascade)
+  subjectOffering   SubjectOffering @relation(fields: [subjectOfferingId], references: [id], onDelete: Cascade)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([reportCardId, subjectOfferingId])
+  @@index([subjectOfferingId])
 }
 
 model SchoolMembership {

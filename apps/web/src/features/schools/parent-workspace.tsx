@@ -9,6 +9,7 @@ import { FamilyAttendancePanel, useFamilyAttendance } from "./attendance-workspa
 import Link from "next/link";
 import { FamilyInbox } from "./family-inbox";
 import { FamilyAssessments } from "./assessment-workspaces";
+import { FamilyReportCards } from "./report-cards";
 import { useCallback, useEffect, useState } from "react";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
@@ -155,6 +156,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
             {session ? <FamilyPushSettings token={session.access_token} userId={session.user.id} /> : null}
             {session ? <FamilyInbox token={session.access_token} /> : null}
             {session ? <FamilyAssessments token={session.access_token} /> : null}
+            {session ? <FamilyReportCards token={session.access_token} /> : null}
             {data.children.length ? <div className="student-class-list">
               {data.children.map((child, childIndex) => (
                 <CollapsibleSection

@@ -7598,3 +7598,29 @@ html[data-theme="dark"] .teacher-share-button {
 .lesson-workspace .curr-check input { width: auto; }
 .lesson-workspace .curr-form button, .lesson-workspace .curr-topics button { background: #086d7c; color: white; border-radius: 8px; padding: .6rem .85rem; cursor: pointer; }
 .lesson-workspace .curr-form button:disabled { opacity: .5; cursor: not-allowed; }
+
+.report-card-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0 .6rem; }
+.report-card-list { display: grid; gap: 1rem; }
+.report-card-preview { border: 1px solid var(--ss-border); border-radius: 14px; padding: 1rem; background: var(--ss-surface); }
+.report-card-subject-summary { display: grid; gap: .45rem; margin: .8rem 0; }
+.report-card-subject-summary span { padding: .6rem .75rem; border-radius: 8px; background: var(--ss-surface-muted, #f4f8f7); }
+.report-card-attendance { color: var(--ss-muted); font-size: .9rem; }
+.report-card-comment-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .75rem; border-top: 1px solid var(--ss-border); padding: .8rem 0; }
+.report-card-comment-row label { display: grid; gap: .4rem; }
+.report-card-comment-row textarea { width: 100%; }
+.report-card-printable { display: none; }
+@media print {
+  body:has(.report-card-printable.is-printing) * { visibility: hidden !important; }
+  body:has(.report-card-printable.is-printing) .report-card-printable.is-printing,
+  body:has(.report-card-printable.is-printing) .report-card-printable.is-printing * { visibility: visible !important; }
+  body:has(.report-card-printable.is-printing) .report-card-printable.is-printing { display: block !important; position: absolute; inset: 0; width: 100%; padding: 1.5rem; color: #142c32; background: #fff; font: 11pt/1.45 Arial, sans-serif; }
+  .report-card-printable header { text-align: center; border-bottom: 2px solid #123746; padding-bottom: 1rem; }
+  .report-card-printable header span, .report-card-printable footer { font-size: 8pt; letter-spacing: .08em; }
+  .report-card-printable h1 { font-size: 24pt; margin: .35rem 0; }
+  .report-card-printable h2 { font-size: 15pt; margin: .25rem 0; }
+  .report-card-student { display: grid; gap: .25rem; margin: 1rem 0; }
+  .report-card-printable table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  .report-card-printable th, .report-card-printable td { border: 1px solid #a9b8ba; text-align: left; vertical-align: top; padding: .45rem; }
+  .report-card-printable section { margin: 1rem 0; }
+  .report-card-printable footer { border-top: 1px solid #a9b8ba; padding-top: .6rem; margin-top: 1.5rem; }
+}

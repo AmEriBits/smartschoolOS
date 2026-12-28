@@ -1,10 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { sendNotification } from "web-push";
 import type { AuthenticatedUser } from "../../auth/authenticated-user";
 import { PrismaService } from "../../database/prisma.service";
 
 export type PushSubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } };
+
+type WebPushModule = typeof import("web-push");
+const importEsm = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<WebPushModule>;
 
 function supportedEndpoint(value: string) {
   try {
@@ -51,6 +53,7 @@ export class FamilyPushService {
     const privateKey = this.config.get<string>("WEB_PUSH_PRIVATE_KEY")?.trim();
     const subject = this.config.get<string>("WEB_PUSH_SUBJECT")?.trim();
     if (!publicKey || !privateKey || !subject) return { configured: false, sent: 0 };
+    const { sendNotification } = await importEsm("web-push");
     const now = new Date(), stale = new Date(now.getTime() - 5 * 60000);
     const rows = await this.prisma.familyPushDelivery.findMany({ where: { sentAt: null, nextAttemptAt: { lte: now },
       OR: [{ claimedAt: null }, { claimedAt: { lt: stale } }] }, include: { subscription: true }, take: 25, orderBy: { createdAt: "asc" } });

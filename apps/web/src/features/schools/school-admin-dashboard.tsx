@@ -208,6 +208,9 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
           <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/assessments`}>
             <span className="admin-nav-icon" aria-hidden="true">◇</span>Assessments & grading
           </Link>
+          <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/report-cards`}>
+            <span className="admin-nav-icon" aria-hidden="true">▤</span>Term report cards
+          </Link>
 
           <p className="admin-nav-label">COMMUNITY</p>
           <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/people`}>
