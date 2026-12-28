@@ -22,6 +22,7 @@ type DropdownSelectProps = {
   className?: string;
   defaultValue?: string;
   disabled?: boolean;
+  emptyMessage?: string;
   id?: string;
   name?: string;
   onValueChange?: (value: string) => void;
@@ -42,6 +43,7 @@ export function DropdownSelect({
   className,
   defaultValue = "",
   disabled = false,
+  emptyMessage = "No options available yet.",
   id,
   name,
   onValueChange,
@@ -193,7 +195,7 @@ export function DropdownSelect({
           id={listboxId}
           role="listbox"
         >
-          {options.map((option, index) => (
+          {options.length ? options.map((option, index) => (
             <div
               aria-disabled={option.disabled || undefined}
               aria-selected={option.value === selectedValue}
@@ -211,7 +213,7 @@ export function DropdownSelect({
               <span>{option.label}</span>
               {option.value === selectedValue ? <span aria-hidden="true" className="ss-dropdown-check">✓</span> : null}
             </div>
-          ))}
+          )) : <div className="ss-dropdown-empty" role="status">{emptyMessage}</div>}
         </div>
       ) : null}
     </div>

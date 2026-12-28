@@ -9,6 +9,11 @@ import { SchoolTransfersService } from "./school-transfers.service";
 export class SchoolTransfersController {
   constructor(private readonly transfers: SchoolTransfersService) {}
 
+  @Get("organisations/:slug/lifecycle-report")
+  report(@Param("slug") slug: string, @Req() request: AuthenticatedRequest) {
+    return this.transfers.lifecycleReport(slug, request.user);
+  }
+
   @Get("organisations/:slug/transfers/options")
   options(@Param("slug") slug: string, @Req() request: AuthenticatedRequest) {
     return this.transfers.options(slug, request.user);

@@ -22,12 +22,12 @@ export class DisciplineCasesService {
     });
     const emails = updates.length ? await this.prisma.notificationEmail.findMany({
       where: { OR: updates.map((update) => ({ deduplicationKey: { startsWith: `family-update:${update.id}:` } })) },
-      select: { deduplicationKey: true, sentAt: true },
+      select: { deduplicationKey: true, sentAt: true, deliveryStatus: true },
     }) : [];
     return records.map((record) => {
       const ids = new Set(updates.filter((update) => update.disciplineId === record.id).map((update) => update.id));
       const related = emails.filter((email) => ids.has(email.deduplicationKey.split(":")[1]));
-      return { ...record, notification: { recipients: related.length, sent: related.filter((email) => email.sentAt).length } };
+      return { ...record, notification: { recipients: related.length, sent: related.filter((email) => email.sentAt).length, delivered: related.filter(email => email.deliveryStatus === "delivered").length } };
     });
   }
 

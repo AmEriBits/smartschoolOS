@@ -44,6 +44,29 @@ export class SchoolTransfersService implements OnModuleInit, OnModuleDestroy {
     return organisation;
   }
 
+  async lifecycleReport(slug: string, actor: AuthenticatedUser) {
+    const organisation = await this.organisation(slug, actor);
+    const since = new Date(Date.now() - 90 * 86400000);
+    const schools = await this.prisma.school.findMany({ where: { organisationId: organisation.id },
+      select: { id: true, name: true, slug: true }, orderBy: { name: "asc" } });
+    const ids = schools.map(s => s.id);
+    const [transfers, discipline, placements, external] = await Promise.all([
+      this.prisma.schoolTransfer.groupBy({ by: ["sourceSchoolId", "status"], where: { organisationId: organisation.id, createdAt: { gte: since } }, _count: { _all: true } }),
+      this.prisma.studentDiscipline.groupBy({ by: ["schoolId", "kind"], where: { schoolId: { in: ids }, suspendedAt: { gte: since } }, _count: { _all: true } }),
+      this.prisma.teacherPlacement.groupBy({ by: ["schoolId", "status"], where: { schoolId: { in: ids }, createdAt: { gte: since } }, _count: { _all: true } }),
+      this.prisma.externalStudentTransfer.groupBy({ by: ["schoolId", "status"], where: { schoolId: { in: ids }, createdAt: { gte: since } }, _count: { _all: true } }),
+    ]);
+    return { since: since.toISOString(), generatedAt: new Date().toISOString(), schools: schools.map(school => ({
+      ...school,
+      transfers: transfers.filter(t => t.sourceSchoolId === school.id).reduce((n, t) => n + t._count._all, 0),
+      acceptedTransfers: transfers.filter(t => t.sourceSchoolId === school.id && t.status === "ACCEPTED").reduce((n, t) => n + t._count._all, 0),
+      discipline: discipline.filter(d => d.schoolId === school.id).reduce((n, d) => n + d._count._all, 0),
+      placements: placements.filter(p => p.schoolId === school.id).reduce((n, p) => n + p._count._all, 0),
+      externalTransfers: external.filter(t => t.schoolId === school.id).reduce((n, t) => n + t._count._all, 0),
+      completedExternal: external.filter(t => t.schoolId === school.id && t.status === "COMPLETED").reduce((n, t) => n + t._count._all, 0),
+    })) };
+  }
+
   async options(slug: string, actor: AuthenticatedUser) {
     const organisation = await this.organisation(slug, actor);
     const [students, teachers] = await Promise.all([

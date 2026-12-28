@@ -30,6 +30,7 @@ export class InvitationExpiryCronController {
     const expiry = await this.expiry.runNow();
     const discipline = await this.discipline.expire();
     const email = await this.emails.dispatch();
-    return { expiry, discipline, email };
+    const delivery = await this.emails.reconcile();
+    return { expiry, discipline, email, delivery };
   }
 }

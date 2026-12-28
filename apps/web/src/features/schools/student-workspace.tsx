@@ -1,5 +1,10 @@
 "use client";
 
+import { LessonPlanner } from "./lesson-planner";
+import { WorkspaceCurriculum } from "./curriculum-workspace";
+import { WorkspaceTimetable } from "./timetable-workspace";
+import { StudentAssessments } from "./assessment-workspaces";
+
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
@@ -235,6 +240,10 @@ export function StudentWorkspace({ schoolSlug }: { schoolSlug: string }) {
               </div>
             </section>
 
+            {session && !workspace.needsPasswordChange && !workspace.suspension ? <WorkspaceTimetable role="student" token={session.access_token} slug={schoolSlug} /> : null}
+            {session && !workspace.needsPasswordChange && !workspace.suspension ? <WorkspaceCurriculum role="student" token={session.access_token} slug={schoolSlug} /> : null}
+            {session && !workspace.needsPasswordChange && !workspace.suspension ? <LessonPlanner role="student" token={session.access_token} slug={schoolSlug} /> : null}
+            {session && !workspace.needsPasswordChange && !workspace.suspension ? <StudentAssessments slug={schoolSlug} token={session.access_token} /> : null}
             {workspace.disciplineNotices?.length ? <section className="student-class-card">
               <h2>School notices</h2>
               <ul className="student-shared-work-list">{workspace.disciplineNotices.map((item) => <li key={item.id}>

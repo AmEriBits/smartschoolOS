@@ -9,6 +9,7 @@ import { apiRequest } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { clearCachedView, getCachedView, isCachedViewFresh, setCachedView } from "@/lib/view-cache";
 import { TeacherPlacementsPanel } from "./teacher-placements-panel";
+import { OrganisationLifecycleReport } from "./lifecycle-report";
 import { OrganisationTransferPanel } from "./organisation-transfer-panel";
 
 type OrganisationSchool = {
@@ -542,6 +543,7 @@ export function OrganisationSchoolsManager({ organisationSlug }: { organisationS
         </CollapsibleSection>
         {workspace?.capabilities.canManageAdministrators && session ? (
           <>
+            <OrganisationLifecycleReport slug={organisationSlug} token={session.access_token} />
             <OrganisationTransferPanel slug={organisationSlug} token={session.access_token} schools={schools} />
             <TeacherPlacementsPanel slug={organisationSlug} token={session.access_token} />
           </>

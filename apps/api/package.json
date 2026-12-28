@@ -14,7 +14,8 @@
     "db:migrate": "node --env-file=../../.env ../../node_modules/prisma/build/index.js migrate dev --schema prisma/schema.prisma",
     "db:deploy": "node --env-file=../../.env ../../node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma",
     "db:seed-operator": "node --env-file=../../.env prisma/seed-operator.mjs",
-    "verify:local-people-lifecycle": "node scripts/verify-local-people-lifecycle.mjs"
+    "verify:local-people-lifecycle": "node scripts/verify-local-people-lifecycle.mjs",
+    "storage:setup-teaching-resources": "node --env-file=../../.env scripts/setup-teaching-resources.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.6",
@@ -26,11 +27,13 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.10",
     "@types/node": "^22.15.30",
+    "@types/web-push": "^3.6.4",
     "prisma": "^6.19.3",
     "typescript": "^5.8.3"
   }

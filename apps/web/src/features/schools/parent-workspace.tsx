@@ -1,7 +1,14 @@
 "use client";
 
+import { WorkspaceCurriculum } from "./curriculum-workspace";
+import { WorkspaceTimetable } from "./timetable-workspace";
+
+import { FamilyPushSettings, removeFamilyPushSubscription } from "./family-push-settings";
+import { FamilyAttendancePanel, useFamilyAttendance } from "./attendance-workspace";
+
 import Link from "next/link";
 import { FamilyInbox } from "./family-inbox";
+import { FamilyAssessments } from "./assessment-workspaces";
 import { useCallback, useEffect, useState } from "react";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
@@ -37,6 +44,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
   const [supabase] = useState(getSupabaseBrowserClient);
   const cacheKey = `parent-workspace:${schoolSlug}`;
   const [session, setSession] = useWorkspaceSession();
+  const attendance = useFamilyAttendance(session?.access_token);
   const [data, setData] = useState<ParentData | null>(null);
   const [loading, setLoading] = useState(() => Boolean(supabase));
   const [error, setError] = useState("");
@@ -95,6 +103,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
   async function signOut() {
     if (!supabase) return;
+    if (session) await removeFamilyPushSubscription(session.access_token).catch(() => undefined);
     const { error: signOutError } = await supabase.auth.signOut();
     if (signOutError) setError(signOutError.message);
   }
@@ -141,7 +150,11 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
                   onClick={() => { if (session) void load(session.access_token, session.user.id); }}>Refresh updates</button>
               </div>
             </section>
+            {session ? <WorkspaceTimetable role="parent" token={session.access_token} /> : null}
+            {session ? <WorkspaceCurriculum role="parent" token={session.access_token} /> : null}
+            {session ? <FamilyPushSettings token={session.access_token} userId={session.user.id} /> : null}
             {session ? <FamilyInbox token={session.access_token} /> : null}
+            {session ? <FamilyAssessments token={session.access_token} /> : null}
             {data.children.length ? <div className="student-class-list">
               {data.children.map((child, childIndex) => (
                 <CollapsibleSection
@@ -170,6 +183,8 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
                     </section>
                   ) : null}
+                  {child.permissions.academic ? <FamilyAttendancePanel data={attendance.data} error={attendance.error}
+                    schoolSlug={child.school.slug} studentId={child.student.id} /> : null}
                   {child.permissions.academic ? child.student.enrollments.length ? (
                     <ul className="student-shared-work-list">
                       {child.student.enrollments.map((enrollment) => <li key={enrollment.id}>

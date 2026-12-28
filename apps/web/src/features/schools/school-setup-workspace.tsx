@@ -234,9 +234,9 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
             gradeId: String(new FormData(event.currentTarget).get("gradeId") ?? ""),
             name: String(new FormData(event.currentTarget).get("name") ?? ""),
           }, event, "Class arm")}>
-            <label>Campus<DropdownSelect name="campusId" required defaultValue=""><option value="" disabled>Select a campus</option>{setup.campuses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
-            <label>Academic year<DropdownSelect name="academicYearId" required defaultValue=""><option value="" disabled>Select a year</option>{setup.academicYears.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
-            <label>Grade<DropdownSelect name="gradeId" required defaultValue=""><option value="" disabled>Select a grade</option>{setup.grades.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
+            <label>Campus<DropdownSelect name="campusId" required defaultValue="" emptyMessage="Add a campus in step 01 first."><option value="" disabled>Select a campus</option>{setup.campuses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
+            <label>Academic year<DropdownSelect name="academicYearId" required defaultValue="" emptyMessage="Add an academic year in step 02 first."><option value="" disabled>Select a year</option>{setup.academicYears.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
+            <label>Grade<DropdownSelect name="gradeId" required defaultValue="" emptyMessage="Add a grade in step 03 first."><option value="" disabled>Select a grade</option>{setup.grades.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
             <label>Class arm name<input name="name" maxLength={40} placeholder="e.g. Blue" required /></label>
             <button className="setup-button" disabled={busy === "Class arm" || !setup.campuses.length || !setup.academicYears.length || !setup.grades.length} type="submit">{busy === "Class arm" ? "Saving…" : "Add class arm"}</button>
           </form>
@@ -269,9 +269,9 @@ export function SchoolSetupWorkspace({ schoolSlug }: { schoolSlug: string }) {
             subjectId: String(new FormData(event.currentTarget).get("subjectId") ?? ""),
             termId: String(new FormData(event.currentTarget).get("termId") ?? ""),
           }, event, "Subject offering")}>
-            <label>Class arm<DropdownSelect name="classArmId" required defaultValue=""><option value="" disabled>Select a class</option>{setup.classArms.map((item) => <option key={item.id} value={item.id}>{item.grade.name} {item.name} · {item.academicYear.name}</option>)}</DropdownSelect></label>
-            <label>Subject<DropdownSelect name="subjectId" required defaultValue=""><option value="" disabled>Select a subject</option>{setup.subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
-            <label>Term<DropdownSelect name="termId" required defaultValue=""><option value="" disabled>Select a term</option>{terms.map((item) => <option key={item.id} value={item.id}>{item.yearName} · {item.name}</option>)}</DropdownSelect></label>
+            <label>Class arm<DropdownSelect name="classArmId" required defaultValue="" emptyMessage="Create a class arm in step 04 first."><option value="" disabled>Select a class</option>{setup.classArms.map((item) => <option key={item.id} value={item.id}>{item.grade.name} {item.name} · {item.academicYear.name}</option>)}</DropdownSelect></label>
+            <label>Subject<DropdownSelect name="subjectId" required defaultValue="" emptyMessage="Add a subject in step 05 first."><option value="" disabled>Select a subject</option>{setup.subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</DropdownSelect></label>
+            <label>Term<DropdownSelect name="termId" required defaultValue="" emptyMessage="Add a term under an academic year in step 02 first."><option value="" disabled>Select a term</option>{terms.map((item) => <option key={item.id} value={item.id}>{item.yearName} · {item.name}</option>)}</DropdownSelect></label>
             <button className="setup-button" disabled={busy === "Subject offering" || !setup.classArms.length || !setup.subjects.length || !terms.length} type="submit">{busy === "Subject offering" ? "Saving…" : "Offer subject"}</button>
           </form>
           <ul className="setup-record-list">{setup.subjectOfferings.map((offering) => <li key={offering.id}><strong>{offering.subject.name}</strong><small>{offering.classArm.grade.name} {offering.classArm.name} · {offering.term.academicYear.name} {offering.term.name}</small></li>)}</ul>

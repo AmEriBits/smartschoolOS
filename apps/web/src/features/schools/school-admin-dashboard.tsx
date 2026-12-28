@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AttendanceDashboardSummary } from "./attendance-workspace";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
@@ -198,8 +199,15 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
           <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/setup#class-arms`}>
             <span className="admin-nav-icon" aria-hidden="true">▤</span>Classes & subjects
           </Link>
-          <ComingSoonNavItem icon="◷" label="Curriculum" />
-          <ComingSoonNavItem icon="▱" label="Timetable" />
+          <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/curriculum`}>
+            <span className="admin-nav-icon" aria-hidden="true">◷</span>Curriculum
+          </Link>
+          <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/timetable`}>
+            <span className="admin-nav-icon" aria-hidden="true">▱</span>Timetable
+          </Link>
+          <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/assessments`}>
+            <span className="admin-nav-icon" aria-hidden="true">◇</span>Assessments & grading
+          </Link>
 
           <p className="admin-nav-label">COMMUNITY</p>
           <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/people`}>
@@ -209,7 +217,9 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
           <ComingSoonNavItem icon="♧" label="Staff" />
 
           <p className="admin-nav-label">OPERATIONS</p>
-          <ComingSoonNavItem icon="✓" label="Attendance" />
+          <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/attendance`}>
+            <span className="admin-nav-icon" aria-hidden="true">✓</span>Attendance
+          </Link>
           <ComingSoonNavItem icon="¤" label="Fees & payments" />
         </nav>
 
@@ -265,6 +275,8 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
             <MetricCard icon="◈" label="Subjects" value={dashboard.subjects.length} tone="violet" />
             <MetricCard icon="◷" label="Academic years" value={dashboard.academicYears.length} tone="amber" />
           </section>
+
+          {session ? <AttendanceDashboardSummary slug={schoolSlug} token={session.access_token} /> : null}
 
           <div className="admin-dashboard-grid">
             <CollapsibleSection
@@ -373,7 +385,7 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
               <p className="admin-coming-intro">The same school foundation will power these connected experiences as they become available.</p>
               <div className="admin-coming-list">
                 <ComingSoonItem icon="♙" title="Students & families" description="Enrolments, verified family links and learning progress" />
-                <ComingSoonItem icon="✓" title="Attendance & communication" description="Class attendance and timely family updates" />
+
                 <ComingSoonItem icon="¤" title="Fees & receipts" description="Parent payments, statements and receipts" />
                 <ComingSoonItem icon="✳" title="Curriculum intelligence" description="Approved curriculum, teaching resources and AI support" />
               </div>

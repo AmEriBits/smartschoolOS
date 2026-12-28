@@ -13,7 +13,7 @@ type Case = {
   endsAt: string | null; reviewDueAt: string | null; reinstatedAt: string | null;
   reviewedAt: string | null; reviewOutcome: string | null; reason: string; notice: string;
   student: { id: string; firstName: string; lastName: string };
-  notification?: { recipients: number; sent: number };
+  notification?: { recipients: number; sent: number; delivered?: number };
   appeals: { id: string; statement: string; status: string; createdAt: string }[];
 };
 
@@ -119,7 +119,7 @@ export function StudentDisciplinePanel({ slug, token, students, onChanged }: {
       {item.reviewDueAt ? <span>Review due {new Date(item.reviewDueAt).toLocaleString()}</span> : null}
       <small>Internal notes · {item.reason}</small><span>Family notice · {item.notice}</span>
       {item.reviewedAt ? <span>Review · {item.reviewOutcome}</span> : null}
-      {item.notification ? <span>Family email · {item.notification.sent}/{item.notification.recipients} sent</span> : null}
+      {item.notification ? <span>Family email · {item.notification.sent}/{item.notification.recipients} accepted · {item.notification.delivered ?? 0} delivered</span> : null}
       {item.appeals.map((appeal) => <p key={appeal.id}>Appeal · {appeal.status} · {appeal.statement}</p>)}
       {!item.reviewedAt ? <button className="people-inline-button" type="button" onClick={() => setReviewId(item.id)}>Review decision</button> : null}
       {item.kind === "SUSPENSION" && !item.reinstatedAt ? <button className="people-inline-button" type="button" disabled={busy}

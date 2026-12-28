@@ -7,6 +7,8 @@ import { DropdownSelect } from "@smartschools/ui/dropdown-select";
 import { ThemeToggle } from "@smartschools/ui/theme-toggle";
 import { LoadingScreen } from "@smartschools/ui/loading-screen";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
+import { PlacementRenewals } from "./placement-renewals";
+import { ExternalTransfers } from "./external-transfers";
 import { PeopleLifecycle } from "./people-lifecycle";
 import { PeopleLifecycleHistory } from "./people-lifecycle-history";
 import { StudentDisciplinePanel } from "./student-discipline-panel";
@@ -554,7 +556,9 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
       <div className="setup-grid school-people-forms">
         {session ? <PeopleLifecycle panels={{
-          movement: <>        {session ? <OutgoingTransfers slug={schoolSlug} schoolId={people.school.id} token={session.access_token} students={people.students} teachers={people.teachers} /> : null}
+          movement: <> {session ? <ExternalTransfers slug={schoolSlug} token={session.access_token}
+            students={people.students} classes={people.classArms} onChanged={() => void loadPeople(session.access_token, session.user.id)} /> : null}
+        {session ? <OutgoingTransfers slug={schoolSlug} schoolId={people.school.id} token={session.access_token} students={people.students} teachers={people.teachers} /> : null}
         <CollapsibleSection
           className="setup-card"
           heading={<div className="setup-card-heading"><span>05</span><div><h2>Transfer a student</h2><p>Move a student to another class or campus in the same academic year.</p></div></div>}
@@ -575,7 +579,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
                 </option>;
               })}
             </DropdownSelect></label>
-            <label>Destination class group<DropdownSelect name="classArmId" required defaultValue="" disabled={!transferClassArms.length}>
+            <label>Destination class group<DropdownSelect name="classArmId" required defaultValue="" disabled={!transferClassArms.length} emptyMessage="Add a class arm for the student’s academic year in School setup first.">
               <option value="" disabled>Select a destination class</option>
               {transferClassArms.map((arm) => <option key={arm.id} value={arm.id}>{arm.grade.name} {arm.name} · {arm.academicYear.name} · {arm.campus.name}</option>)}
             </DropdownSelect></label>
@@ -591,14 +595,15 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
           onChanged={() => void loadPeople(session.access_token, session.user.id)}
         /> : null}
 </>,
-          teaching: <>        <CollapsibleSection
+          teaching: <> {session ? <PlacementRenewals slug={schoolSlug} token={session.access_token} /> : null}
+        <CollapsibleSection
           className="setup-card"
           heading={<div className="setup-card-heading"><span>06</span><div><h2>Assign a teacher</h2><p>Connect an active teacher to a class subject and term.</p></div></div>}
           label="assign a teacher"
         >
           <form onSubmit={assignTeacher}>
             <label>Teacher<DropdownSelect name="teacherMembershipId" required defaultValue=""><option value="" disabled>Select an active teacher</option>{activeTeachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.email}</option>)}</DropdownSelect></label>
-            <label>Subject offering<DropdownSelect name="subjectOfferingId" required defaultValue=""><option value="" disabled>Select a class subject</option>{people.subjectOfferings.map((offering) => <option key={offering.id} value={offering.id}>{offering.classArm.grade.name} {offering.classArm.name} · {offering.subject.name} · {offering.term.academicYear.name} {offering.term.name}</option>)}</DropdownSelect></label>
+            <label>Subject offering<DropdownSelect name="subjectOfferingId" required defaultValue="" emptyMessage="Offer a subject to a class and term in School setup first."><option value="" disabled>Select a class subject</option>{people.subjectOfferings.map((offering) => <option key={offering.id} value={offering.id}>{offering.classArm.grade.name} {offering.classArm.name} · {offering.subject.name} · {offering.term.academicYear.name} {offering.term.name}</option>)}</DropdownSelect></label>
             <button className="setup-button" disabled={busy === "Teacher assigned" || !activeTeachers.length || !people.subjectOfferings.length} type="submit">{busy === "Teacher assigned" ? "Assigning…" : "Assign teacher"}</button>
           </form>
         </CollapsibleSection>        {session ? <IncomingTeacherPlacements slug={schoolSlug} token={session.access_token} /> : null}
@@ -620,7 +625,7 @@ export function SchoolPeopleWorkspace({ schoolSlug }: { schoolSlug: string }) {
         >
           <form onSubmit={importCsv}>
             <label>Record type<DropdownSelect value={importType} onValueChange={(value) => setImportType(value as "students" | "teachers")}><option value="students">Students</option><option value="teachers">Teachers</option></DropdownSelect></label>
-            {importType === "students" ? <label>Class group<DropdownSelect name="classArmId" required defaultValue=""><option value="" disabled>Select a class group</option>{people.classArms.map((arm) => <option key={arm.id} value={arm.id}>{arm.grade.name} {arm.name} · {arm.academicYear.name}</option>)}</DropdownSelect></label> : null}
+            {importType === "students" ? <label>Class group<DropdownSelect name="classArmId" required defaultValue="" emptyMessage="Create a class arm in School setup first."><option value="" disabled>Select a class group</option>{people.classArms.map((arm) => <option key={arm.id} value={arm.id}>{arm.grade.name} {arm.name} · {arm.academicYear.name}</option>)}</DropdownSelect></label> : null}
             <label>CSV file<input accept=".csv,text/csv" name="file" required type="file" /></label>
             <p className="people-form-note">Student columns: firstName, lastName, studentNumber (optional). Teacher column: email. Student rows are imported atomically; teacher invitation delivery is reported per row.</p>
             <button className="setup-button" disabled={busy === "People imported" || (importType === "students" && !people.classArms.length)} type="submit">{busy === "People imported" ? "Importing…" : "Import CSV"}</button>

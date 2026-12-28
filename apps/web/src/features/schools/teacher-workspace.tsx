@@ -1,6 +1,12 @@
 "use client";
 
+import { LessonPlanner } from "./lesson-planner";
+import { WorkspaceCurriculum } from "./curriculum-workspace";
+import { WorkspaceTimetable } from "./timetable-workspace";
+
 import Link from "next/link";
+import { TeacherAttendance } from "./attendance-workspace";
+import { TeacherAssessments } from "./assessment-workspaces";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
@@ -39,6 +45,7 @@ type Classwork = {
   status: "DRAFT" | "SHARED";
   title: string;
   content: string;
+  teacherGuide?: string | null;
   dueAt: string | null;
   sharedAt: string | null;
   createdAt: string;
@@ -304,6 +311,10 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
           ) : null}
         </section>
 
+            {workspace?.accessMode === "HOME" && session ? <WorkspaceTimetable role="teacher" token={session.access_token} slug={schoolSlug} /> : null}
+            {workspace?.accessMode === "HOME" && session ? <WorkspaceCurriculum role="teacher" token={session.access_token} slug={schoolSlug} /> : null}
+            {workspace?.accessMode === "HOME" && session ? <LessonPlanner role="teacher" token={session.access_token} slug={schoolSlug} /> : null}
+            {workspace?.accessMode === "HOME" && session ? <TeacherAssessments slug={schoolSlug} token={session.access_token} /> : null}
         {error ? <div className="teacher-notice teacher-notice-error" role="alert">{error}</div> : null}
         {notice ? <div className="teacher-notice teacher-notice-success" role="status">{notice}</div> : null}
 
@@ -405,6 +416,8 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
               {selected ? (
                 <ClassWorkspace
                   detail={selected}
+                  schoolSlug={schoolSlug}
+                  token={session?.access_token ?? ""}
                   onShare={shareClasswork}
                   onSubmit={createClasswork}
                   saving={saving}
@@ -468,12 +481,16 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
 
 function ClassWorkspace({
   detail,
+  schoolSlug,
+  token,
   onShare,
   onSubmit,
   saving,
   sharingClassworkId,
 }: {
   detail: AssignmentDetail;
+  schoolSlug: string;
+  token: string;
   onShare: (classworkId: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   saving: boolean;
@@ -488,6 +505,8 @@ function ClassWorkspace({
         <p>{offering.subject.name} · {offering.term.academicYear.name} · {offering.term.name}</p>
         <span className="teacher-class-campus">{offering.classArm.campus.name}</span>
       </div>
+
+      <TeacherAttendance key={detail.assignment.id} slug={schoolSlug} assignmentId={detail.assignment.id} token={token} />
 
       <CollapsibleSection
         className="teacher-roster-section"
@@ -551,7 +570,7 @@ function ClassWorkspace({
             {detail.classwork.map((item) => (
               <li key={item.id}>
                 <span className={`teacher-classwork-type teacher-classwork-${item.type.toLowerCase()}`}>{item.type === "LESSON" ? "LESSON" : "TASK"}</span>
-                <div><strong>{item.title}</strong><p>{item.content}</p>
+                <div><strong>{item.title}</strong><p>{item.content}</p>{item.teacherGuide && <details><summary>Private teacher guide</summary><p style={{ whiteSpace: "pre-wrap" }}>{item.teacherGuide}</p></details>}
                   <small>{item.dueAt ? `Due ${formatDate(item.dueAt)}` : `Saved ${formatDate(item.createdAt)}`}</small>
                   <small className={`teacher-classwork-status teacher-classwork-status-${item.status.toLowerCase()}`}>
                     {item.status === "SHARED" ? "Shared with students" : "Private draft"}

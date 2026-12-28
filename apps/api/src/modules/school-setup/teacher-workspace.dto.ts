@@ -24,4 +24,9 @@ export class CreateTeacherClassworkDto {
   @IsOptional()
   @IsDateString()
   dueAt?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20000)
+  teacherGuide?: string;
 }

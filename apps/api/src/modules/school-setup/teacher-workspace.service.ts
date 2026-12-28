@@ -239,6 +239,7 @@ export class TeacherWorkspaceService {
           type: input.type,
           title,
           content,
+          teacherGuide: input.teacherGuide,
           dueAt,
         },
       });
@@ -324,7 +325,7 @@ export class TeacherWorkspaceService {
     });
   }
 
-  private async authorizeTeacher(
+  async authorizeTeacher(
     schoolSlug: string,
     user: AuthenticatedUser,
     allowReadOnlyGrant = false,
@@ -450,7 +451,7 @@ export class TeacherWorkspaceService {
     );
   }
 
-  private async findTeacherAssignment(
+  async findTeacherAssignment(
     schoolId: string,
     teacherMembershipId: string,
     assignmentId: string,

@@ -1,3 +1,22 @@
+import { AiTeachingController } from "../school-setup/ai-teaching.controller";
+import { AiTeachingService } from "../school-setup/ai-teaching.service";
+import { LessonPlannerController } from "../school-setup/lesson-planner.controller";
+import { LessonPlannerService } from "../school-setup/lesson-planner.service";
+import { LessonStorageService } from "../school-setup/lesson-storage.service";
+import { CurriculumController } from "../school-setup/curriculum.controller";
+import { CurriculumService } from "../school-setup/curriculum.service";
+import { TimetableController } from "../school-setup/timetable.controller";
+import { TimetableService } from "../school-setup/timetable.service";
+import { FamilyPushController } from "../school-setup/family-push.controller";
+import { FamilyPushService } from "../school-setup/family-push.service";
+import { PlacementRenewalsController } from "./placement-renewals.controller";
+import { PlacementRenewalsService } from "./placement-renewals.service";
+import { ExternalTransfersController } from "../school-setup/external-transfers.controller";
+import { ExternalTransfersService } from "../school-setup/external-transfers.service";
+import { AttendanceController } from "../school-setup/attendance.controller";
+import { AttendanceService } from "../school-setup/attendance.service";
+import { AssessmentsController } from "../school-setup/assessments.controller";
+import { AssessmentsService } from "../school-setup/assessments.service";
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../../auth/auth.module";
 import { PlatformSchoolsController } from "./platform-schools.controller";
@@ -39,6 +58,15 @@ import { SchoolTransfersService } from "./school-transfers.service";
 @Module({
   imports: [AuthModule],
   controllers: [
+    AiTeachingController,
+    LessonPlannerController,
+    CurriculumController,
+    TimetableController,
+    FamilyPushController,
+    PlacementRenewalsController,
+    ExternalTransfersController,
+    AttendanceController,
+    AssessmentsController,
     PlatformSchoolsController,
     PlatformOperatorsController,
     SchoolApplicationsController,
@@ -60,6 +88,16 @@ import { SchoolTransfersService } from "./school-transfers.service";
     InvitationExpiryCronController,
   ],
   providers: [
+    AiTeachingService,
+    LessonPlannerService,
+    LessonStorageService,
+    CurriculumService,
+    TimetableService,
+    FamilyPushService,
+    PlacementRenewalsService,
+    ExternalTransfersService,
+    AttendanceService,
+    AssessmentsService,
     SchoolApplicationService,
     SchoolTransfersService,
     TeacherPlacementsService,
