@@ -11,6 +11,7 @@ import { FamilyInbox } from "./family-inbox";
 import { FamilyAssessments } from "./assessment-workspaces";
 import { FamilyReportCards } from "./report-cards";
 import { StudentProgress } from "./student-progress";
+import { FamilyFees } from "./fees-workspaces";
 import { useCallback, useEffect, useState } from "react";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
@@ -158,6 +159,7 @@ export function ParentWorkspace({ schoolSlug }: { schoolSlug: string }) {
             {session ? <FamilyInbox token={session.access_token} /> : null}
             {session ? <FamilyAssessments token={session.access_token} /> : null}
             {session ? <FamilyReportCards token={session.access_token} /> : null}
+            {session ? <FamilyFees slug={schoolSlug} token={session.access_token} /> : null}
             {session ? <StudentProgress schoolSlug={schoolSlug} token={session.access_token} role="parent" /> : null}
             {data.children.length ? <div className="student-class-list">
               {data.children.map((child, childIndex) => (

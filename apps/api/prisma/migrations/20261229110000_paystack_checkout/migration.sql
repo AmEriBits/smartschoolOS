@@ -1,0 +1,1 @@
+ALTER TYPE "FeePaymentMethod" ADD VALUE 'PAYSTACK';

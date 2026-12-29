@@ -226,7 +226,12 @@ export function SchoolAdminDashboard({ schoolSlug }: { schoolSlug: string }) {
           <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/attendance`}>
             <span className="admin-nav-icon" aria-hidden="true">✓</span>Attendance
           </Link>
-          <ComingSoonNavItem icon="¤" label="Fees & payments" />
+          <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/fees`}>
+            <span className="admin-nav-icon" aria-hidden="true">¤</span>Fees & payments
+          </Link>
+          <Link className="admin-nav-item" href={`/s/${encodeURIComponent(schoolSlug)}/workspace/school-admin/platform-billing`}>
+            <span className="admin-nav-icon" aria-hidden="true">◎</span>SmartSchools subscription
+          </Link>
         </nav>
 
         <div className="admin-sidebar-footer">

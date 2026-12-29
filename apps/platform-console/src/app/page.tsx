@@ -847,7 +847,10 @@ export default function PlatformConsolePage() {
               <a className={activeSection === "schools" ? "console-nav-active" : ""} href="#schools" onClick={() => setActiveSection("schools")}><span>⌂</span> Schools <b>{schools.length}</b></a>
               <a className={activeSection === "onboarding" ? "console-nav-active" : ""} href="#onboarding" onClick={() => setActiveSection("onboarding")}><span>↗</span> Onboarding <b>{applications.length}</b></a>
               {operator?.status === "ACTIVE" && operator.role === "SUPER_ADMIN" ? (
-                <a className={activeSection === "operators" ? "console-nav-active" : ""} href="#operators" onClick={() => setActiveSection("operators")}><span>♙</span> Operators <b>{operators.length}</b></a>
+                <>
+                  <a className={activeSection === "operators" ? "console-nav-active" : ""} href="#operators" onClick={() => setActiveSection("operators")}><span>♙</span> Operators <b>{operators.length}</b></a>
+                  <Link href="/billing"><span>＄</span> Platform billing</Link>
+                </>
               ) : null}
             </nav>
             <div className="console-sidebar-context">

@@ -21,6 +21,8 @@ import { ReportCardsController } from "../school-setup/report-cards.controller";
 import { ReportCardsService } from "../school-setup/report-cards.service";
 import { StudentProgressController } from "../school-setup/student-progress.controller";
 import { StudentProgressService } from "../school-setup/student-progress.service";
+import { FeesController, PaystackWebhookController } from "../school-setup/fees.controller";
+import { FeesService } from "../school-setup/fees.service";
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../../auth/auth.module";
 import { PlatformSchoolsController } from "./platform-schools.controller";
@@ -58,6 +60,8 @@ import { TeacherPlacementsService } from "./teacher-placements.service";
 import { TeacherPlacementsController } from "./teacher-placements.controller";
 import { NotificationEmailService } from "./notification-email.service";
 import { SchoolTransfersService } from "./school-transfers.service";
+import { PlatformBillingController, PlatformBillingPaystackWebhookController, SchoolPlatformBillingController } from "./platform-billing.controller";
+import { PlatformBillingService } from "./platform-billing.service";
 
 @Module({
   imports: [AuthModule],
@@ -73,8 +77,13 @@ import { SchoolTransfersService } from "./school-transfers.service";
     AssessmentsController,
     ReportCardsController,
     StudentProgressController,
+    FeesController,
+    PaystackWebhookController,
     PlatformSchoolsController,
     PlatformOperatorsController,
+    PlatformBillingController,
+    SchoolPlatformBillingController,
+    PlatformBillingPaystackWebhookController,
     SchoolApplicationsController,
     OrganisationsController,
     SchoolTransfersController,
@@ -106,6 +115,7 @@ import { SchoolTransfersService } from "./school-transfers.service";
     AssessmentsService,
     ReportCardsService,
     StudentProgressService,
+    FeesService,
     SchoolApplicationService,
     SchoolTransfersService,
     TeacherPlacementsService,
@@ -120,6 +130,7 @@ import { SchoolTransfersService } from "./school-transfers.service";
     ParentWorkspaceService,
     InvitationExpiryService,
     PlatformOperatorService,
+    PlatformBillingService,
   ],
 })
 export class SchoolsModule {}

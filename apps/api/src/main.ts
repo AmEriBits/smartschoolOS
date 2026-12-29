@@ -4,7 +4,7 @@ import { AppModule } from "./app.module";
 import { API_CORS_METHODS, getAllowedCorsOrigins } from "./cors";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.setGlobalPrefix("api");
   app.enableCors({
     origin: getAllowedCorsOrigins(process.env),
