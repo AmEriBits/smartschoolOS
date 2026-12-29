@@ -27,20 +27,25 @@ export function PlatformBillingPage() {
   const [invoiceSchoolId, setInvoiceSchoolId] = useState("");
   const [dueAt, setDueAt] = useState("");
 
-  const reload = useCallback(async (token: string) => setData(await apiRequest<Overview>("/platform/billing", token, { cache: "no-store" })), []);
+  const reload = useCallback((token: string) => apiRequest<Overview>("/platform/billing", token, { cache: "no-store" }), []);
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
-    if (!supabase) { setError("Authentication is unavailable."); return; }
+    if (!supabase) { void Promise.resolve().then(() => setError("Authentication is unavailable.")); return; }
     void supabase.auth.getSession().then(({ data: current }) => setSession(current.session));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, current) => setSession(current));
     return () => listener.subscription.unsubscribe();
   }, []);
-  useEffect(() => { if (session?.access_token) void reload(session.access_token).catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not load billing.")); }, [session, reload]);
+  useEffect(() => {
+    if (!session?.access_token) return;
+    let active = true;
+    void reload(session.access_token).then((result) => { if (active) setData(result); }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : "Could not load billing."); });
+    return () => { active = false; };
+  }, [session, reload]);
 
   const submit = async (work: () => Promise<unknown>, message: string) => {
     if (!session) return;
     setBusy(true); setError(""); setNotice("");
-    try { await work(); await reload(session.access_token); setNotice(message); }
+    try { await work(); setData(await reload(session.access_token)); setNotice(message); }
     catch (e) { setError(e instanceof Error ? e.message : "The billing action failed."); }
     finally { setBusy(false); }
   };
