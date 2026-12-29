@@ -7044,6 +7044,23 @@ a.admin-nav-item:hover { background: var(--ss-turquoise-soft); color: var(--ss-o
   padding: 22px;
 }
 
+.progress-student {
+  padding: 18px 0;
+  border-top: 1px solid #edf1f1;
+}
+
+.progress-student h3 { margin: 0 0 8px; color: #123c49; }
+.progress-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.progress-metrics article { display: grid; gap: 5px; padding: 15px; border: 1px solid #e0e9eb; border-radius: 12px; background: #fbfdfc; }
+.progress-metrics strong { color: #07596b; font-size: 24px; }
+.progress-metrics span { color: #304c55; font-weight: 700; }
+.progress-metrics small { color: #718187; line-height: 1.45; }
+.progress-report { margin-top: 14px; padding: 12px 15px; border-radius: 10px; background: #f2f8f7; color: #52676d; }
+.progress-report strong { color: #07596b; }
+.progress-report p { margin: 6px 0 0; }
+.student-class-card select { display: block; width: 100%; max-width: 560px; margin: 10px 0 22px; }
+@media (max-width: 720px) { .progress-metrics { grid-template-columns: 1fr; } }
+
 .student-class-heading {
   display: flex;
   justify-content: space-between;

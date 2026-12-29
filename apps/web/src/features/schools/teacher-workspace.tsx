@@ -8,6 +8,7 @@ import Link from "next/link";
 import { TeacherAttendance } from "./attendance-workspace";
 import { TeacherAssessments } from "./assessment-workspaces";
 import { TeacherReportCards } from "./report-cards";
+import { StudentProgress } from "./student-progress";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useWorkspaceSession } from "@/lib/use-workspace-session";
 import { CollapsibleSection } from "@smartschools/ui/collapsible-section";
@@ -317,6 +318,7 @@ export function TeacherWorkspace({ schoolSlug }: { schoolSlug: string }) {
             {workspace?.accessMode === "HOME" && session ? <LessonPlanner role="teacher" token={session.access_token} slug={schoolSlug} /> : null}
             {workspace?.accessMode === "HOME" && session ? <TeacherAssessments slug={schoolSlug} token={session.access_token} /> : null}
             {workspace?.accessMode === "HOME" && session ? <TeacherReportCards slug={schoolSlug} token={session.access_token} /> : null}
+            {workspace?.accessMode === "HOME" && session ? workspace.assignments.map((assignment) => <StudentProgress key={assignment.id} schoolSlug={schoolSlug} token={session.access_token} role="teacher" assignmentId={assignment.id} />) : null}
         {error ? <div className="teacher-notice teacher-notice-error" role="alert">{error}</div> : null}
         {notice ? <div className="teacher-notice teacher-notice-success" role="status">{notice}</div> : null}
 

@@ -19,6 +19,8 @@ import { AssessmentsController } from "../school-setup/assessments.controller";
 import { AssessmentsService } from "../school-setup/assessments.service";
 import { ReportCardsController } from "../school-setup/report-cards.controller";
 import { ReportCardsService } from "../school-setup/report-cards.service";
+import { StudentProgressController } from "../school-setup/student-progress.controller";
+import { StudentProgressService } from "../school-setup/student-progress.service";
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../../auth/auth.module";
 import { PlatformSchoolsController } from "./platform-schools.controller";
@@ -70,6 +72,7 @@ import { SchoolTransfersService } from "./school-transfers.service";
     AttendanceController,
     AssessmentsController,
     ReportCardsController,
+    StudentProgressController,
     PlatformSchoolsController,
     PlatformOperatorsController,
     SchoolApplicationsController,
@@ -102,6 +105,7 @@ import { SchoolTransfersService } from "./school-transfers.service";
     AttendanceService,
     AssessmentsService,
     ReportCardsService,
+    StudentProgressService,
     SchoolApplicationService,
     SchoolTransfersService,
     TeacherPlacementsService,
